@@ -154,7 +154,8 @@ public static class PolicyStore
     public static async Task EnsureLocationAsync(AppDbContext db, string? location, CancellationToken cancellationToken = default)
     {
         var key = LocationGroups.KeyFor(location);
-        var exists = await db.Policies.AnyAsync(policy => policy.Scope == "location" && policy.LocationKey == key, cancellationToken);
+        var exists = db.Policies.Local.Any(policy => policy.Scope == "location" && policy.LocationKey == key)
+            || await db.Policies.AnyAsync(policy => policy.Scope == "location" && policy.LocationKey == key, cancellationToken);
         if (exists)
         {
             return;

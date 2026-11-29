@@ -90,8 +90,13 @@ public sealed class EditModel : PageModel
         return Page();
     }
 
-    public async Task<IActionResult> OnPostAsync()
+    public async Task<IActionResult> OnPostAsync(int? id)
     {
+        if (id is int routeId)
+        {
+            Input.Id = routeId;
+        }
+
         Input.CustomOids ??= new List<CustomOidInput>();
         Policy ??= new PolicyForm();
         var saved = await _devices.SaveAsync(Input, Policy);

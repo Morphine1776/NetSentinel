@@ -3,7 +3,7 @@
     var box = field.querySelector("[data-override]");
     if (!box) return;
     field.querySelectorAll("input, select, textarea").forEach(function (control) {
-      if (control === box) return;
+      if (control === box || control.type === "hidden") return;
       control.disabled = !box.checked;
     });
     field.classList.toggle("inheriting", !box.checked);

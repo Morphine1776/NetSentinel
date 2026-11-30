@@ -34,6 +34,8 @@ public class SchemaUpgradeTests
             Assert.Contains("IfExcludeAdminDown", deviceColumns);
             Assert.Contains("HaPendingState", deviceColumns);
             Assert.Contains("HaPendingCount", deviceColumns);
+            Assert.Contains("LastUptimeSource", deviceColumns);
+            Assert.Contains("UptimePendingTicks", deviceColumns);
             Assert.Contains("Monitored", interfaceColumns);
             Assert.Contains("MonitorOverride", interfaceColumns);
 

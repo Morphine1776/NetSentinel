@@ -42,6 +42,7 @@ public sealed class AppDbContext : DbContext
             entity.Property(d => d.HaPeerState).HasMaxLength(80);
             entity.Property(d => d.HaVendor).HasMaxLength(32);
             entity.Property(d => d.HaPendingState).HasMaxLength(40);
+            entity.Property(d => d.LastUptimeSource).HasMaxLength(32);
             entity.Property(d => d.HaPendingCount).HasDefaultValue(0);
             entity.HasIndex(d => new { d.Enabled, d.NextPollAt });
             entity.HasMany(d => d.CustomOids)
@@ -181,6 +182,8 @@ public static class SchemaUpgrader
         await AddColumn(connection, columns, "HaCheckedAt", "ALTER TABLE Devices ADD COLUMN HaCheckedAt TEXT NULL", cancellationToken);
         await AddColumn(connection, columns, "HaPendingState", "ALTER TABLE Devices ADD COLUMN HaPendingState TEXT NULL", cancellationToken);
         await AddColumn(connection, columns, "HaPendingCount", "ALTER TABLE Devices ADD COLUMN HaPendingCount INTEGER NOT NULL DEFAULT 0", cancellationToken);
+        await AddColumn(connection, columns, "LastUptimeSource", "ALTER TABLE Devices ADD COLUMN LastUptimeSource TEXT NULL", cancellationToken);
+        await AddColumn(connection, columns, "UptimePendingTicks", "ALTER TABLE Devices ADD COLUMN UptimePendingTicks INTEGER NULL", cancellationToken);
         await RelaxPolicyColumnsAsync(connection, cancellationToken);
 
         var interfaceColumns = await ReadColumnNames(connection, "InterfaceStates", cancellationToken);

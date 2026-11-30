@@ -30,6 +30,8 @@ public sealed class Device
     public string? LastSysName { get; set; }
     public string? LastSysDescr { get; set; }
     public long? LastSysUpTimeTicks { get; set; }
+    public string? LastUptimeSource { get; set; }
+    public long? UptimePendingTicks { get; set; }
     public DateTime? LastPollAt { get; set; }
     public string? LastError { get; set; }
     public int ConsecutiveFailures { get; set; }

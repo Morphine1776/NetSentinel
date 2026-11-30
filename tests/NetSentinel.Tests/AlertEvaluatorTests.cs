@@ -117,7 +117,30 @@ public class AlertEvaluatorTests
         var previous = new PollSnapshot(true, true, 5, 50_000, Array.Empty<InterfaceSnapshot>(), Array.Empty<CustomSnapshot>());
         var current = new PollSnapshot(true, true, 6, 100, Array.Empty<InterfaceSnapshot>(), Array.Empty<CustomSnapshot>());
         var transitions = AlertEvaluator.Evaluate(Scope, "edge", previous, current, 0, 2, Array.Empty<AlertRuleModel>(), Empty());
-        Assert.Contains(transitions, item => item.Kind == AlertKind.DeviceReboot);
+        var alert = Assert.Single(transitions, item => item.Kind == AlertKind.DeviceReboot);
+        Assert.Equal($"{Scope}:reboot:100", alert.DedupKey);
+
+        var wrap = AlertEvaluator.Evaluate(
+            Scope,
+            "edge",
+            new PollSnapshot(true, true, 5, 4_294_960_000, Array.Empty<InterfaceSnapshot>(), Array.Empty<CustomSnapshot>()),
+            new PollSnapshot(true, true, 6, 5_000, Array.Empty<InterfaceSnapshot>(), Array.Empty<CustomSnapshot>()),
+            0,
+            2,
+            Array.Empty<AlertRuleModel>(),
+            Empty());
+        Assert.DoesNotContain(wrap, item => item.Kind == AlertKind.DeviceReboot);
+
+        var zero = AlertEvaluator.Evaluate(
+            Scope,
+            "edge",
+            previous,
+            new PollSnapshot(true, true, 6, 0, Array.Empty<InterfaceSnapshot>(), Array.Empty<CustomSnapshot>()),
+            0,
+            2,
+            Array.Empty<AlertRuleModel>(),
+            Empty());
+        Assert.DoesNotContain(zero, item => item.Kind == AlertKind.DeviceReboot);
     }
 
     [Fact]

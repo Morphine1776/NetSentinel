@@ -78,9 +78,33 @@ public static class CounterMath
         return bitsPerSecond.Value / speedBitsPerSecond * 100.0;
     }
 
+    public const long TimeTicksModulus = 1L << 32;
+
     public static bool IsUptimeReset(long? previousTicks, long? currentTicks)
     {
-        return previousTicks is > 0 && currentTicks is long current && current < previousTicks.Value;
+        if (previousTicks is not long previous || previous <= 0)
+        {
+            return false;
+        }
+
+        if (currentTicks is not long current || current <= 0 || current >= previous)
+        {
+            return false;
+        }
+
+        return !IsTimeTicksWrap(previous, current);
+    }
+
+    public static bool IsTimeTicksWrap(long previous, long current)
+    {
+        if (previous <= 0 || current <= 0 || current >= previous || previous >= TimeTicksModulus)
+        {
+            return false;
+        }
+
+        const long oneDayTicks = 24L * 60 * 60 * 100;
+        var wrapForward = (TimeTicksModulus - previous) + current;
+        return previous > TimeTicksModulus - oneDayTicks && wrapForward <= oneDayTicks;
     }
 
     public static string FormatBitsPerSecond(double bitsPerSecond)
@@ -108,5 +132,77 @@ public static class CounterMath
     private static bool IsUsableInterval(double elapsedSeconds)
     {
         return elapsedSeconds > 0 && !double.IsNaN(elapsedSeconds) && !double.IsInfinity(elapsedSeconds);
+    }
+}
+
+public static class UptimeReading
+{
+    public const string Host = "hrSystemUptime";
+    public const string Engine = "snmpEngineTime";
+    public const string Agent = "sysUpTime";
+
+    public static (long? Ticks, string? Source) Choose(long? hostHundredths, long? engineSeconds, long? agentHundredths)
+    {
+        if (hostHundredths is > 0)
+        {
+            return (hostHundredths, Host);
+        }
+
+        if (engineSeconds is > 0 && engineSeconds.Value <= long.MaxValue / 100)
+        {
+            return (engineSeconds.Value * 100, Engine);
+        }
+
+        if (agentHundredths is > 0)
+        {
+            return (agentHundredths, Agent);
+        }
+
+        return (null, null);
+    }
+}
+
+public readonly record struct UptimeDecision(long? StoredTicks, string? StoredSource, long? PendingTicks, bool Alert);
+
+public static class UptimeWatch
+{
+    public static bool SameClock(string? storedSource, string? readingSource)
+    {
+        if (string.IsNullOrEmpty(readingSource))
+        {
+            return false;
+        }
+
+        if (string.IsNullOrEmpty(storedSource))
+        {
+            return readingSource == UptimeReading.Agent;
+        }
+
+        return string.Equals(storedSource, readingSource, StringComparison.Ordinal);
+    }
+
+    public static UptimeDecision Observe(long? stored, string? storedSource, long? pending, long? reading, string? readingSource)
+    {
+        if (reading is null or <= 0 || string.IsNullOrEmpty(readingSource))
+        {
+            return new UptimeDecision(stored, storedSource, pending, false);
+        }
+
+        if (!SameClock(storedSource, readingSource) || stored is null or <= 0)
+        {
+            return new UptimeDecision(reading, readingSource, null, false);
+        }
+
+        if (!CounterMath.IsUptimeReset(stored, reading))
+        {
+            return new UptimeDecision(reading, readingSource, null, false);
+        }
+
+        if (pending is null)
+        {
+            return new UptimeDecision(stored, storedSource, reading, false);
+        }
+
+        return new UptimeDecision(reading, readingSource, null, true);
     }
 }

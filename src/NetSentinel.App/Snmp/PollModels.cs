@@ -54,6 +54,7 @@ public sealed class PollResult
     public string? SysObjectId { get; set; }
     public string? SysName { get; set; }
     public long? SysUpTimeTicks { get; set; }
+    public string? UptimeSource { get; set; }
     public DateTime SampledAt { get; set; } = DateTime.UtcNow;
     public List<InterfaceReading> Interfaces { get; set; } = new();
     public List<CustomOidReading> CustomOids { get; set; } = new();

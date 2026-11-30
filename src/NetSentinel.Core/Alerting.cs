@@ -148,7 +148,7 @@ public static class AlertEvaluator
                 $"{scope}:reboot:{current.SysUpTimeTicks}",
                 AlertKind.DeviceReboot,
                 AlertSeverity.Warning,
-                $"Device {deviceName} rebooted (sysUpTime decreased).",
+                $"Device {deviceName} rebooted (uptime decreased).",
                 null,
                 null));
         }

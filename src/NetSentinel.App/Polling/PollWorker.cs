@@ -125,7 +125,11 @@ public sealed class PollWorker : BackgroundService
                     states.Where(state => state.Present).Select(ToSnapshot).ToList(),
                     Array.Empty<CustomSnapshot>());
 
-            var uptimeReset = CounterMath.IsUptimeReset(device.LastSysUpTimeTicks, result.SysUpTimeTicks);
+            var uptimeReset = UptimeWatch.SameClock(device.LastUptimeSource, result.UptimeSource)
+                && CounterMath.IsUptimeReset(device.LastSysUpTimeTicks, result.SysUpTimeTicks);
+            var uptime = result.SnmpOk
+                ? UptimeWatch.Observe(device.LastSysUpTimeTicks, device.LastUptimeSource, device.UptimePendingTicks, result.SysUpTimeTicks, result.UptimeSource)
+                : new UptimeDecision(device.LastSysUpTimeTicks, device.LastUptimeSource, device.UptimePendingTicks, false);
             var currentInterfaces = new List<InterfaceSnapshot>();
             var monitorRules = effective.InterfaceRules();
             if (result.SnmpOk)
@@ -271,7 +275,9 @@ public sealed class PollWorker : BackgroundService
                 device.ConsecutiveFailures = 0;
                 device.LastSysDescr = result.SysDescr;
                 device.LastSysName = result.SysName;
-                device.LastSysUpTimeTicks = result.SysUpTimeTicks;
+                device.LastSysUpTimeTicks = uptime.StoredTicks;
+                device.LastUptimeSource = uptime.StoredSource;
+                device.UptimePendingTicks = uptime.PendingTicks;
                 device.LastError = null;
             }
             else
@@ -306,7 +312,7 @@ public sealed class PollWorker : BackgroundService
                 $"device:{device.Id}",
                 device.Name,
                 previous,
-                new PollSnapshot(result.SnmpOk, result.PingOk, result.ResponseTimeMs, result.SysUpTimeTicks, currentInterfaces, customs),
+                new PollSnapshot(result.SnmpOk, result.PingOk, result.ResponseTimeMs, result.SnmpOk ? uptime.StoredTicks : null, currentInterfaces, customs),
                 device.ConsecutiveFailures,
                 Math.Max(1, settings.FailureThreshold),
                 rules.Select(rule => new AlertRuleModel(rule.Id, rule.Name, rule.Metric, rule.InterfaceFilter, rule.Operator, rule.Threshold, rule.Severity)).ToList(),

@@ -247,13 +247,13 @@ public static class SchemaUpgrader
 
     private static async Task MigrateCustomRulesAsync(System.Data.Common.DbConnection connection, CancellationToken cancellationToken)
     {
-        if (!await TableExistsAsync(connection, "AlertRules", cancellationToken))
+        if (!await TableExistsAsync(connection, "Rules", cancellationToken))
         {
             return;
         }
 
-        var ruleColumns = await ReadColumnNames(connection, "AlertRules", cancellationToken);
-        await AddColumn(connection, ruleColumns, "LocationKey", "ALTER TABLE AlertRules ADD COLUMN LocationKey TEXT NULL", cancellationToken);
+        var ruleColumns = await ReadColumnNames(connection, "Rules", cancellationToken);
+        await AddColumn(connection, ruleColumns, "LocationKey", "ALTER TABLE Rules ADD COLUMN LocationKey TEXT NULL", cancellationToken);
         if (!await TableExistsAsync(connection, "CustomOids", cancellationToken))
         {
             return;
@@ -276,7 +276,7 @@ public static class SchemaUpgrader
         var updates = new List<(long Id, string Metric)>();
         await using (var readRules = connection.CreateCommand())
         {
-            readRules.CommandText = "SELECT Id, Metric FROM AlertRules";
+            readRules.CommandText = "SELECT Id, Metric FROM Rules";
             await using var reader = await readRules.ExecuteReaderAsync(cancellationToken);
             while (await reader.ReadAsync(cancellationToken))
             {
@@ -295,7 +295,7 @@ public static class SchemaUpgrader
         foreach (var update in updates)
         {
             await using var command = connection.CreateCommand();
-            command.CommandText = "UPDATE AlertRules SET Metric = $metric WHERE Id = $id";
+            command.CommandText = "UPDATE Rules SET Metric = $metric WHERE Id = $id";
             var metric = command.CreateParameter();
             metric.ParameterName = "$metric";
             metric.Value = update.Metric;

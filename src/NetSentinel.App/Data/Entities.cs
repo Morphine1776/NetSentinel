@@ -183,6 +183,7 @@ public sealed class AlertRule
 {
     public int Id { get; set; }
     public int? DeviceId { get; set; }
+    public string? LocationKey { get; set; }
     public string Name { get; set; } = "";
     public string Metric { get; set; } = "response_ms";
     public string? InterfaceFilter { get; set; }

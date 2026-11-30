@@ -48,7 +48,7 @@ Built-in alerts:
 - HA state change (info) when a device's high-availability role changes, for example active to passive. The alert follows an inheritable policy and is on by default, and it can be turned off for one device: in that device's Policy section, check Override beside HA change alert and clear the box, or set the CSV `alert_on_ha` column to `no`. The first reading is stored and does not alert. A change between two known roles (active, passive, suspended, non-functional, and the rest) alerts on that poll. A change where either side is N/A waits until the same new value comes back on two consecutive successful HA reads, so one missed reply does not flap the role or send mail. A timed-out, unanswered, or failed HA read keeps the last role, peer, and vendor, raises no alert, and does not invent N/A. An answered `disabled` is a real N/A and uses that two-read wait.
 - linkDown and linkUp traps open or clear the same interface-down alert when the port is monitored. The trap is still stored either way. An unmonitored port does not raise an alert.
 
-Threshold rules cover response time, interface bitrates, utilization, and custom OID values or rates. Optional SMTP mail fires when an alert opens or clears.
+Threshold rules cover response time, interface bitrates, utilization, and custom OID values or rates. A custom OID rule is named for the OID (`Inlet_A value`), not for one device, and it is checked on every device that has a custom OID with that name. The alert itself stays on the device that crossed the threshold. A rule can be limited to one location or one device; the default is every device. Optional SMTP mail fires when an alert opens or clears.
 
 SQLite stores devices, current interface state, time series, traps, alerts, rules, and settings. Each interface has a `Monitored` flag (default on) and an optional manual override. Existing databases gain those columns, plus the per-device filter columns, the first time the app starts. A retention job deletes samples, traps, and resolved alerts older than the configured number of days. Open alerts are kept.
 
@@ -201,7 +201,7 @@ Presets:
 | system | `1.3.6.1.2.1.1` | sysDescr, sysName, and the rest of system |
 | Full MIB-2 | `1.3.6.1.2.1` | Large. It will hit the row cap or the time limit |
 
-A custom OID you add this way is polled with the device. Under Settings, a threshold rule on that OID's value alerts on a temperature or a CPU percentage. A counter OID also gets a per-second rate, and a rule can use that rate instead.
+A custom OID you add this way is polled with the device. Under Settings, a threshold rule lists each custom OID name once, as `name value` or `name rate`, without the device. The same rule applies to every device that has an OID with that name. A counter OID also gets a per-second rate. Scope defaults to all devices, or you can limit the rule to one location or one device.
 
 `sim-core-01` and `sim-fw-01` answer a small ENTITY-SENSOR subtree (Inlet Temp and Exhaust Temp, with `entPhysicalName`) and two `hrProcessorLoad` rows, so Walk can be tried against the simulator.
 

@@ -37,6 +37,11 @@ public sealed class SettingsModel : PageModel
 
     public List<CustomOid> Oids { get; private set; } = new();
 
+    public List<LocationChoice> Locations { get; private set; } = new();
+
+    public IReadOnlyList<(string Value, string Label)> CustomMetricOptions
+        => RuleMetrics.Options(Oids.Select(oid => oid.Name));
+
     public List<string> Errors { get; private set; } = new();
 
     [TempData]
@@ -129,7 +134,29 @@ public sealed class SettingsModel : PageModel
         Rules = await _db.Rules.AsNoTracking().OrderBy(rule => rule.Name).ToListAsync();
         Devices = await _db.Devices.AsNoTracking().OrderBy(device => device.Name).ToListAsync();
         Oids = await _db.CustomOids.AsNoTracking().Include(oid => oid.Device).OrderBy(oid => oid.Name).ToListAsync();
+        Locations = await _db.Policies.AsNoTracking()
+            .Where(policy => policy.Scope == "location")
+            .OrderBy(policy => policy.DisplayName)
+            .Select(policy => new LocationChoice(policy.LocationKey, policy.DisplayName))
+            .ToListAsync();
     }
+
+    public string ScopeLabel(AlertRule rule)
+    {
+        if (rule.DeviceId is int id)
+        {
+            return Devices.FirstOrDefault(device => device.Id == id)?.Name ?? "Missing device";
+        }
+
+        if (!string.IsNullOrWhiteSpace(rule.LocationKey))
+        {
+            return Locations.FirstOrDefault(location => location.Key == rule.LocationKey)?.Display ?? rule.LocationKey;
+        }
+
+        return "All devices";
+    }
+
+    public sealed record LocationChoice(string Key, string Display);
 
     public sealed class SettingsForm
     {

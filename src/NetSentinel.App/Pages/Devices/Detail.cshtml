@@ -97,49 +97,49 @@
         <input type="hidden" name="range" value="@Model.Range" />
         <input type="hidden" name="iface" value="@Model.SelectedInterface" />
         <input type="hidden" name="custom" value="@Model.SelectedCustom" />
-        <label class="span-2">
-            <span class="policy-field-head"><span>Include patterns</span><label class="check"><input type="checkbox" name="useInclude" value="true" checked="@Model.StoredPolicy.IfIncludePattern is not null" /> <span>Override</span></label></span>
+        <div class="field span-2">
+            <div class="policy-field-head"><span>Include patterns</span><label class="check"><input type="checkbox" name="useInclude" value="true" checked="@(Model.StoredPolicy.IfIncludePattern is not null)" /><input type="hidden" name="useInclude" value="false" /> <span>Override</span></label></div>
             <textarea asp-for="Policy.IncludePattern" maxlength="500" placeholder="*uplink*"></textarea>
             <span class="hint">Empty includes every port that is not excluded. Inherited @PolicyStore.Phrase(Model.Effective.IfIncludePattern).</span>
-        </label>
-        <label class="span-2">
-            <span class="policy-field-head"><span>Exclude patterns</span><label class="check"><input type="checkbox" name="useExclude" value="true" checked="@Model.StoredPolicy.IfExcludePattern is not null" /> <span>Override</span></label></span>
+        </div>
+        <div class="field span-2">
+            <div class="policy-field-head"><span>Exclude patterns</span><label class="check"><input type="checkbox" name="useExclude" value="true" checked="@(Model.StoredPolicy.IfExcludePattern is not null)" /><input type="hidden" name="useExclude" value="false" /> <span>Override</span></label></div>
             <textarea asp-for="Policy.ExcludePattern" maxlength="500" placeholder="Gi1/0/*"></textarea>
             <span class="hint">Exclude wins when both match. Inherited @PolicyStore.Phrase(Model.Effective.IfExcludePattern).</span>
-        </label>
-        <label>
-            <span class="policy-field-head"><span>Syntax</span><label class="check"><input type="checkbox" name="useSyntax" value="true" checked="@Model.StoredPolicy.IfPatternSyntax is not null" /> <span>Override</span></label></span>
+        </div>
+        <div class="field">
+            <div class="policy-field-head"><span>Syntax</span><label class="check"><input type="checkbox" name="useSyntax" value="true" checked="@(Model.StoredPolicy.IfPatternSyntax is not null)" /><input type="hidden" name="useSyntax" value="false" /> <span>Override</span></label></div>
             <select asp-for="Policy.Syntax">
                 <option value="glob">Glob</option>
                 <option value="regex">Regular expression</option>
             </select>
-        </label>
-        <div>
-            <span class="policy-field-head"><span>Match fields</span><label class="check"><input type="checkbox" name="useMatch" value="true" checked="@Model.StoredPolicy.IfMatchFields is not null" /> <span>Override</span></label></span>
+        </div>
+        <div class="field">
+            <div class="policy-field-head"><span>Match fields</span><label class="check"><input type="checkbox" name="useMatch" value="true" checked="@(Model.StoredPolicy.IfMatchFields is not null)" /><input type="hidden" name="useMatch" value="false" /> <span>Override</span></label></div>
             <div class="checks">
                 <label class="check"><input asp-for="Policy.MatchName" /> <span>ifName</span></label>
                 <label class="check"><input asp-for="Policy.MatchDescr" /> <span>ifDescr</span></label>
                 <label class="check"><input asp-for="Policy.MatchAlias" /> <span>ifAlias</span></label>
             </div>
         </div>
-        <div>
-            <label class="check"><input type="checkbox" name="useAdmin" value="true" checked="@Model.StoredPolicy.ExcludeAdminDown is not null" /> <span>Override</span></label>
+        <div class="field">
+            <label class="check"><input type="checkbox" name="useAdmin" value="true" checked="@(Model.StoredPolicy.ExcludeAdminDown is not null)" /><input type="hidden" name="useAdmin" value="false" /> <span>Override</span></label>
             <label class="check">
                 <input asp-for="Policy.ExcludeAdminDown" />
                 <span>Auto-exclude administratively down ports</span>
             </label>
         </div>
-        <div>
-            <label class="check"><input type="checkbox" name="useAlias" value="true" checked="@Model.StoredPolicy.RequireAlias is not null" /> <span>Override</span></label>
+        <div class="field">
+            <label class="check"><input type="checkbox" name="useAlias" value="true" checked="@(Model.StoredPolicy.RequireAlias is not null)" /><input type="hidden" name="useAlias" value="false" /> <span>Override</span></label>
             <label class="check">
                 <input asp-for="Policy.RequireAlias" />
                 <span>Only monitor ports with an ifAlias (description)</span>
             </label>
         </div>
-        <div>
-            <label class="check"><input type="checkbox" name="useUnmonitor" value="true" checked="@Model.StoredPolicy.UnmonitorDown is not null" /> <span>Override</span></label>
+        <div class="field">
+            <label class="check"><input type="checkbox" name="useUnmonitor" value="true" checked="@(Model.StoredPolicy.UnmonitorDown is not null)" /><input type="hidden" name="useUnmonitor" value="false" /> <span>Override</span></label>
             <label class="check">
-                <input type="checkbox" name="unmonitorDown" value="true" checked="@Model.Effective.UnmonitorDown.Value" />
+                <input type="checkbox" name="unmonitorDown" value="true" checked="@Model.Effective.UnmonitorDown.Value" /><input type="hidden" name="unmonitorDown" value="false" />
                 <span>Unmonitor all down / admin-down</span>
             </label>
             <span class="hint">Standing policy. A manual checkbox still wins. Inherited @PolicyStore.Phrase(Model.Effective.UnmonitorDown).</span>

@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using NetSentinel.Core;
 using NetSentinel.Services;
 using System.Data.Common;
 
@@ -93,7 +94,8 @@ public sealed class AppDbContext : DbContext
         modelBuilder.Entity<AlertRule>(entity =>
         {
             entity.Property(r => r.Name).HasMaxLength(80);
-            entity.Property(r => r.Metric).HasMaxLength(40);
+            entity.Property(r => r.Metric).HasMaxLength(160);
+            entity.Property(r => r.LocationKey).HasMaxLength(80);
         });
 
         modelBuilder.Entity<MonitorPolicy>(entity =>
@@ -239,6 +241,83 @@ public static class SchemaUpgrader
             command.CommandText = sql;
             await command.ExecuteNonQueryAsync(cancellationToken);
         }
+
+        await MigrateCustomRulesAsync(connection, cancellationToken);
+    }
+
+    private static async Task MigrateCustomRulesAsync(System.Data.Common.DbConnection connection, CancellationToken cancellationToken)
+    {
+        if (!await TableExistsAsync(connection, "AlertRules", cancellationToken))
+        {
+            return;
+        }
+
+        var ruleColumns = await ReadColumnNames(connection, "AlertRules", cancellationToken);
+        await AddColumn(connection, ruleColumns, "LocationKey", "ALTER TABLE AlertRules ADD COLUMN LocationKey TEXT NULL", cancellationToken);
+        if (!await TableExistsAsync(connection, "CustomOids", cancellationToken))
+        {
+            return;
+        }
+
+        var names = new Dictionary<int, string>();
+        await using (var readOids = connection.CreateCommand())
+        {
+            readOids.CommandText = "SELECT Id, Name FROM CustomOids";
+            await using var reader = await readOids.ExecuteReaderAsync(cancellationToken);
+            while (await reader.ReadAsync(cancellationToken))
+            {
+                if (!reader.IsDBNull(1))
+                {
+                    names[Convert.ToInt32(reader.GetValue(0))] = reader.GetString(1);
+                }
+            }
+        }
+
+        var updates = new List<(long Id, string Metric)>();
+        await using (var readRules = connection.CreateCommand())
+        {
+            readRules.CommandText = "SELECT Id, Metric FROM AlertRules";
+            await using var reader = await readRules.ExecuteReaderAsync(cancellationToken);
+            while (await reader.ReadAsync(cancellationToken))
+            {
+                var metric = reader.IsDBNull(1) ? "" : reader.GetString(1);
+                if (RuleMetrics.TrySplit(metric, out var rate, out var token)
+                    && int.TryParse(token, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var oidId)
+                    && names.TryGetValue(oidId, out var name)
+                    && !string.IsNullOrWhiteSpace(name)
+                    && !string.Equals(name.Trim(), token, StringComparison.Ordinal))
+                {
+                    updates.Add((Convert.ToInt64(reader.GetValue(0)), (rate ? RuleMetrics.RatePrefix : RuleMetrics.ValuePrefix) + name.Trim()));
+                }
+            }
+        }
+
+        foreach (var update in updates)
+        {
+            await using var command = connection.CreateCommand();
+            command.CommandText = "UPDATE AlertRules SET Metric = $metric WHERE Id = $id";
+            var metric = command.CreateParameter();
+            metric.ParameterName = "$metric";
+            metric.Value = update.Metric;
+            command.Parameters.Add(metric);
+            var id = command.CreateParameter();
+            id.ParameterName = "$id";
+            id.Value = update.Id;
+            command.Parameters.Add(id);
+            await command.ExecuteNonQueryAsync(cancellationToken);
+        }
+    }
+
+    private static async Task<bool> TableExistsAsync(System.Data.Common.DbConnection connection, string table, CancellationToken cancellationToken)
+    {
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = $name";
+        var name = command.CreateParameter();
+        name.ParameterName = "$name";
+        name.Value = table;
+        command.Parameters.Add(name);
+        var result = await command.ExecuteScalarAsync(cancellationToken);
+        return result is not null;
     }
 
     private static async Task<HashSet<string>> ReadColumnNames(System.Data.Common.DbConnection connection, string table, CancellationToken cancellationToken)

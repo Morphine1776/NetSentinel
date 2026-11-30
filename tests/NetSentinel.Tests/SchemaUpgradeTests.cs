@@ -195,6 +195,61 @@ public class SchemaUpgradeTests
         }
     }
 
+    [Fact]
+    public async Task Upgrade_rewrites_custom_oid_rules_to_the_metric_name()
+    {
+        var path = Path.Combine(Path.GetTempPath(), "netsentinel-rules-" + Guid.NewGuid().ToString("n") + ".db");
+        try
+        {
+            var options = new DbContextOptionsBuilder<AppDbContext>().UseSqlite($"Data Source={path}").Options;
+            await using var db = new AppDbContext(options);
+            await db.Database.ExecuteSqlRawAsync("CREATE TABLE Devices (Id INTEGER NOT NULL PRIMARY KEY, Name TEXT NOT NULL)");
+            await db.Database.ExecuteSqlRawAsync("CREATE TABLE CustomOids (Id INTEGER NOT NULL PRIMARY KEY, DeviceId INTEGER NOT NULL, Name TEXT NOT NULL, Oid TEXT NOT NULL)");
+            await db.Database.ExecuteSqlRawAsync("""
+                CREATE TABLE AlertRules (
+                    Id INTEGER NOT NULL PRIMARY KEY,
+                    DeviceId INTEGER NULL,
+                    Name TEXT NOT NULL,
+                    Metric TEXT NOT NULL,
+                    InterfaceFilter TEXT NULL,
+                    Operator INTEGER NOT NULL,
+                    Threshold REAL NOT NULL,
+                    Severity INTEGER NOT NULL,
+                    Enabled INTEGER NOT NULL)
+                """);
+            await db.Database.ExecuteSqlRawAsync("INSERT INTO CustomOids (Id, DeviceId, Name, Oid) VALUES (5, 1, 'Switch 1 Slot 1 Temp: Inlet_A', '1.2.3')");
+            await db.Database.ExecuteSqlRawAsync("INSERT INTO AlertRules (Id, DeviceId, Name, Metric, Operator, Threshold, Severity, Enabled) VALUES (1, 1, 'hot', 'custom:5', 0, 40, 1, 1)");
+            await db.Database.ExecuteSqlRawAsync("INSERT INTO AlertRules (Id, Name, Metric, Operator, Threshold, Severity, Enabled) VALUES (2, 'rate', 'custom_rate:5', 0, 1, 1, 1)");
+            await db.Database.ExecuteSqlRawAsync("INSERT INTO AlertRules (Id, Name, Metric, Operator, Threshold, Severity, Enabled) VALUES (3, 'gone', 'custom:99', 0, 1, 1, 1)");
+            await SchemaUpgrader.ApplyAsync(db);
+
+            var connection = db.Database.GetDbConnection();
+            if (connection.State != ConnectionState.Open)
+            {
+                await connection.OpenAsync();
+            }
+
+            var columns = await Columns(connection, "AlertRules");
+            Assert.Contains("LocationKey", columns);
+            await using var command = connection.CreateCommand();
+            command.CommandText = "SELECT Metric FROM AlertRules ORDER BY Id";
+            await using var reader = await command.ExecuteReaderAsync();
+            Assert.True(await reader.ReadAsync());
+            Assert.Equal("custom:Switch 1 Slot 1 Temp: Inlet_A", reader.GetString(0));
+            Assert.True(await reader.ReadAsync());
+            Assert.Equal("custom_rate:Switch 1 Slot 1 Temp: Inlet_A", reader.GetString(0));
+            Assert.True(await reader.ReadAsync());
+            Assert.Equal("custom:99", reader.GetString(0));
+        }
+        finally
+        {
+            foreach (var suffix in new[] { "", "-wal", "-shm" })
+            {
+                try { File.Delete(path + suffix); } catch (IOException) { }
+            }
+        }
+    }
+
     private static async Task ForceNotNullAsync(AppDbContext db, string columnName)
     {
         var connection = db.Database.GetDbConnection();

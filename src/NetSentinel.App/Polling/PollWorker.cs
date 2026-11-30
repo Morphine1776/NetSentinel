@@ -291,9 +291,12 @@ public sealed class PollWorker : BackgroundService
                 haAlert = ApplyHaResult(device, result, effective.AlertOnHaChange.Value);
             }
 
-            var rules = await db.Rules.AsNoTracking()
-                .Where(rule => rule.Enabled && (rule.DeviceId == null || rule.DeviceId == device.Id))
-                .ToListAsync(cancellationToken);
+            var locationKey = LocationGroups.KeyFor(device.Location);
+            var rules = (await db.Rules.AsNoTracking()
+                .Where(rule => rule.Enabled)
+                .ToListAsync(cancellationToken))
+                .Where(rule => RuleService.Applies(rule.DeviceId, rule.LocationKey, device.Id, locationKey))
+                .ToList();
             var openKeys = await db.Alerts.AsNoTracking()
                 .Where(alert => alert.DeviceId == device.Id && alert.State != AlertState.Resolved)
                 .Select(alert => alert.DedupKey)

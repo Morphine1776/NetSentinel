@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace NetSentinel.Core;
 
 public enum AlertSeverity
@@ -363,14 +365,10 @@ public static class AlertEvaluator
             return current.ResponseMs;
         }
 
-        if (metric.StartsWith("custom_rate:", StringComparison.Ordinal))
+        if (RuleMetrics.TrySplit(metric, out var rate, out var token))
         {
-            return Custom(current, metric["custom_rate:".Length..])?.RatePerSecond;
-        }
-
-        if (metric.StartsWith("custom:", StringComparison.Ordinal))
-        {
-            return Custom(current, metric["custom:".Length..])?.NumericValue;
+            var custom = MatchCustom(current, token);
+            return rate ? custom?.RatePerSecond : custom?.NumericValue;
         }
 
         if (iface is null)
@@ -388,22 +386,23 @@ public static class AlertEvaluator
         };
     }
 
-    private static CustomSnapshot? Custom(PollSnapshot current, string idText)
+    private static CustomSnapshot? MatchCustom(PollSnapshot current, string token)
     {
-        if (!int.TryParse(idText, out var id))
-        {
-            return null;
-        }
-
+        CustomSnapshot? byId = null;
         foreach (var custom in current.Customs)
         {
-            if (custom.CustomOidId == id)
+            if (string.Equals(custom.Name, token, StringComparison.OrdinalIgnoreCase))
             {
                 return custom;
             }
+
+            if (byId is null && int.TryParse(token, NumberStyles.None, CultureInfo.InvariantCulture, out var id) && custom.CustomOidId == id)
+            {
+                byId = custom;
+            }
         }
 
-        return null;
+        return byId;
     }
 
     private static string InterfaceDownKey(string scope, int ifIndex) => $"{scope}:if:{ifIndex}:down";
@@ -467,8 +466,7 @@ public static class AlertEvaluator
         "out_bps" => "outbound rate",
         "in_util" => "inbound utilization",
         "out_util" => "outbound utilization",
-        _ when metric.StartsWith("custom_rate:", StringComparison.Ordinal) => "custom counter rate",
-        _ when metric.StartsWith("custom:", StringComparison.Ordinal) => "custom OID",
+        _ when RuleMetrics.TrySplit(metric, out var rate, out var token) => RuleMetrics.DescribeToken(token, rate),
         _ => metric
     };
 
@@ -497,4 +495,86 @@ public static class AlertEvaluator
 
     private static AlertTransition Resolve(string key, AlertKind kind, AlertSeverity severity, string message, int? ifIndex, int? ruleId)
         => new(AlertTransitionType.Resolve, key, kind, severity, message, ifIndex, ruleId);
+}
+
+public static class RuleMetrics
+{
+    public const string ValuePrefix = "custom:";
+    public const string RatePrefix = "custom_rate:";
+
+    public static string ValueMetric(string name) => ValuePrefix + name.Trim();
+
+    public static string RateMetric(string name) => RatePrefix + name.Trim();
+
+    public static bool TrySplit(string? metric, out bool rate, out string token)
+    {
+        rate = false;
+        token = "";
+        if (string.IsNullOrWhiteSpace(metric))
+        {
+            return false;
+        }
+
+        if (metric.StartsWith(RatePrefix, StringComparison.Ordinal))
+        {
+            rate = true;
+            token = metric[RatePrefix.Length..].Trim();
+            return token.Length > 0;
+        }
+
+        if (metric.StartsWith(ValuePrefix, StringComparison.Ordinal))
+        {
+            token = metric[ValuePrefix.Length..].Trim();
+            return token.Length > 0;
+        }
+
+        return false;
+    }
+
+    public static string Describe(string metric)
+    {
+        if (TrySplit(metric, out var rate, out var token))
+        {
+            return DescribeToken(token, rate);
+        }
+
+        return metric switch
+        {
+            "response_ms" => "Response time (ms)",
+            "in_bps" => "Inbound bitrate (bps)",
+            "out_bps" => "Outbound bitrate (bps)",
+            "in_util" => "Inbound utilization (%)",
+            "out_util" => "Outbound utilization (%)",
+            _ => metric
+        };
+    }
+
+    public static string DescribeToken(string token, bool rate)
+    {
+        var kind = rate ? "rate" : "value";
+        if (int.TryParse(token, NumberStyles.None, CultureInfo.InvariantCulture, out _))
+        {
+            return $"custom OID {token} {kind}";
+        }
+
+        return $"{token} {kind}";
+    }
+
+    public static IReadOnlyList<(string Value, string Label)> Options(IEnumerable<string> names)
+    {
+        var list = new List<(string, string)>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var name in names.Select(item => item.Trim()).Where(item => item.Length > 0).OrderBy(item => item, StringComparer.OrdinalIgnoreCase))
+        {
+            if (!seen.Add(name))
+            {
+                continue;
+            }
+
+            list.Add((ValueMetric(name), name + " value"));
+            list.Add((RateMetric(name), name + " rate"));
+        }
+
+        return list;
+    }
 }

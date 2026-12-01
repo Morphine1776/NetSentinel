@@ -107,7 +107,7 @@ public class InterfaceFilterSaveTests
     {
         await using var db = await NewDatabaseAsync();
         var rules = new RuleService(db);
-        var (rule, errors) = await rules.SaveAsync(new RuleInput
+        var saved = await rules.SaveAsync(new RuleInput
         {
             Name = "inlet hot",
             Scope = "",
@@ -118,7 +118,8 @@ public class InterfaceFilterSaveTests
             Enabled = true
         });
 
-        Assert.Empty(errors);
+        Assert.Empty(saved.Errors);
+        var rule = saved.Rule;
         Assert.NotNull(rule);
         Assert.Null(rule!.DeviceId);
         Assert.Null(rule.LocationKey);

@@ -201,7 +201,7 @@ Presets:
 | system | `1.3.6.1.2.1.1` | sysDescr, sysName, and the rest of system |
 | Full MIB-2 | `1.3.6.1.2.1` | Large. It will hit the row cap or the time limit |
 
-A custom OID you add this way is polled with the device. Under Settings, a threshold rule lists each custom OID name once, as `name value` or `name rate`, without the device. The same rule applies to every device that has an OID with that name. A counter OID also gets a per-second rate. Scope defaults to all devices, or you can limit the rule to one location or one device.
+A custom OID you add this way is polled with the device. Under Settings, a threshold rule lists each custom OID name once, as `name value` or `name rate`, without the device. The same rule applies to every device that has an OID with that name. A counter OID also gets a per-second rate. Scope defaults to all devices, or you can limit the rule to one location or one device. Edit loads that rule into the same form and saves over the same row. Changing the metric, operator, threshold, or interface filter closes its open alerts so the next poll can open a fresh one. A custom metric that no longer matches an OID name is marked metric not found.
 
 `sim-core-01` and `sim-fw-01` answer a small ENTITY-SENSOR subtree (Inlet Temp and Exhaust Temp, with `entPhysicalName`) and two `hrProcessorLoad` rows, so Walk can be tried against the simulator.
 

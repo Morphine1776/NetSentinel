@@ -19,6 +19,13 @@ public sealed class RuleInput
     public bool Enabled { get; set; } = true;
 }
 
+public sealed class RuleSaveResult
+{
+    public AlertRule? Rule { get; init; }
+    public List<string> Errors { get; init; } = new();
+    public int ClosedAlerts { get; init; }
+}
+
 public sealed class RuleService
 {
     private static readonly HashSet<string> Metrics = new(StringComparer.Ordinal)
@@ -33,7 +40,7 @@ public sealed class RuleService
         _db = db;
     }
 
-    public async Task<(AlertRule? Rule, List<string> Errors)> SaveAsync(RuleInput input, CancellationToken cancellationToken = default)
+    public async Task<RuleSaveResult> SaveAsync(RuleInput input, CancellationToken cancellationToken = default)
     {
         var errors = new List<string>();
         input.Name = (input.Name ?? "").Trim();
@@ -68,7 +75,7 @@ public sealed class RuleService
 
         if (errors.Count > 0)
         {
-            return (null, errors);
+            return new RuleSaveResult { Errors = errors };
         }
 
         var rule = input.Id is int id
@@ -76,8 +83,15 @@ public sealed class RuleService
             : new AlertRule();
         if (rule is null)
         {
-            return (null, new List<string> { "That rule no longer exists." });
+            return new RuleSaveResult { Errors = new List<string> { "That rule no longer exists." } };
         }
+
+        var updating = rule.Id != 0;
+        var conditionChanged = updating && (
+            !string.Equals(rule.Metric, input.Metric, StringComparison.Ordinal)
+            || rule.Operator != input.Operator
+            || rule.Threshold != input.Threshold
+            || !string.Equals(rule.InterfaceFilter ?? "", input.InterfaceFilter ?? "", StringComparison.Ordinal));
 
         rule.Name = input.Name;
         rule.DeviceId = input.DeviceId;
@@ -88,13 +102,29 @@ public sealed class RuleService
         rule.Threshold = input.Threshold;
         rule.Severity = input.Severity;
         rule.Enabled = input.Enabled;
-        if (rule.Id == 0)
+        if (!updating)
         {
             _db.Rules.Add(rule);
         }
 
+        var closed = 0;
+        if (conditionChanged)
+        {
+            var stale = await _db.Alerts
+                .Where(alert => alert.RuleId == rule.Id && alert.State != AlertState.Resolved)
+                .ToListAsync(cancellationToken);
+            var now = DateTime.UtcNow;
+            foreach (var alert in stale)
+            {
+                alert.State = AlertState.Resolved;
+                alert.ResolvedAt = now;
+            }
+
+            closed = stale.Count;
+        }
+
         await _db.SaveChangesAsync(cancellationToken);
-        return (rule, errors);
+        return new RuleSaveResult { Rule = rule, ClosedAlerts = closed };
     }
 
     public async Task DeleteAsync(int id, CancellationToken cancellationToken = default)

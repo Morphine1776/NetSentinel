@@ -14,6 +14,8 @@ public sealed class DevicePoller
     public const string SysDescr = "1.3.6.1.2.1.1.1.0";
     public const string SysObjectId = "1.3.6.1.2.1.1.2.0";
     public const string SysUpTime = "1.3.6.1.2.1.1.3.0";
+    public const string HrSystemUptime = "1.3.6.1.2.1.25.1.1.0";
+    public const string SnmpEngineTime = "1.3.6.1.6.3.10.2.1.3.0";
     public const string SysName = "1.3.6.1.2.1.1.5.0";
     public const string IfTable = "1.3.6.1.2.1.2.2";
     public const string IfXTable = "1.3.6.1.2.1.31.1.1";
@@ -82,10 +84,20 @@ public sealed class DevicePoller
                 result.SysName = Trim(SnmpValues.Format(name), 200);
             }
 
-            if (byOid.TryGetValue(SysUpTime, out var uptime) && SnmpValues.AsUnsigned(uptime) is ulong ticks)
+            long? agentTicks = null;
+            if (byOid.TryGetValue(SysUpTime, out var uptime) && SnmpValues.AsUnsigned(uptime) is ulong ticks && ticks > 0 && ticks <= long.MaxValue)
             {
-                result.SysUpTimeTicks = (long)ticks;
+                agentTicks = (long)ticks;
             }
+
+            var hostTicks = ReadOptionalUptime(target, endpoint, timeout, HrSystemUptime, ref report, privacy);
+            long? engineSeconds = target.Version == SnmpVersion.V3
+                ? ReadOptionalUptime(target, endpoint, timeout, SnmpEngineTime, ref report, privacy)
+                : null;
+            var chosen = UptimeReading.Choose(hostTicks, engineSeconds, agentTicks);
+            result.SysUpTimeTicks = chosen.Ticks;
+            result.UptimeSource = chosen.Source;
+            _logger.LogDebug("Uptime {Host} source={Source} ticks={Ticks}", target.Host, chosen.Source ?? "(none)", chosen.Ticks);
 
             try
             {
@@ -526,6 +538,32 @@ public sealed class DevicePoller
         }
 
         return int.TryParse(parts[0], out column) && int.TryParse(parts[1], out ifIndex);
+    }
+
+    private long? ReadOptionalUptime(
+        DevicePollTarget target,
+        IPEndPoint endpoint,
+        int timeout,
+        string oid,
+        ref ISnmpMessage? report,
+        IPrivacyProvider? privacy)
+    {
+        try
+        {
+            var variables = Get(target, endpoint, timeout, new[] { oid }, ref report, privacy);
+            var data = variables.FirstOrDefault()?.Data;
+            if (data is null || SnmpValues.IsException(data) || SnmpValues.AsUnsigned(data) is not ulong value || value == 0 || value > long.MaxValue)
+            {
+                return null;
+            }
+
+            return (long)value;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogDebug(ex, "Uptime GET {Host} {Oid} failed", target.Host, oid);
+            return null;
+        }
     }
 
     private static IList<Variable> Get(

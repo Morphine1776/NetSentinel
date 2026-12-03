@@ -78,9 +78,33 @@ public static class CounterMath
         return bitsPerSecond.Value / speedBitsPerSecond * 100.0;
     }
 
-    public static bool IsUptimeReset(long? previousTicks, long? currentTicks)
+    public const long TimeTicksModulus = 1L << 32;
+
+    public static bool IsUptimeReset(long? previousTicks, long? currentTicks, string? source = null)
     {
-        return previousTicks is > 0 && currentTicks is long current && current < previousTicks.Value;
+        if (previousTicks is not long previous || previous <= 0)
+        {
+            return false;
+        }
+
+        if (currentTicks is not long current || current <= 0 || current >= previous)
+        {
+            return false;
+        }
+
+        return !IsTimeTicksWrap(previous, current, UptimeReading.Modulus(source));
+    }
+
+    public static bool IsTimeTicksWrap(long previous, long current, long modulus = TimeTicksModulus)
+    {
+        if (modulus <= 1 || previous <= 0 || current <= 0 || current >= previous || previous >= modulus)
+        {
+            return false;
+        }
+
+        const long oneDayTicks = 24L * 60 * 60 * 100;
+        var wrapForward = (modulus - previous) + current;
+        return previous > modulus - oneDayTicks && wrapForward <= oneDayTicks;
     }
 
     public static string FormatBitsPerSecond(double bitsPerSecond)
@@ -108,5 +132,129 @@ public static class CounterMath
     private static bool IsUsableInterval(double elapsedSeconds)
     {
         return elapsedSeconds > 0 && !double.IsNaN(elapsedSeconds) && !double.IsInfinity(elapsedSeconds);
+    }
+}
+
+public static class UptimeReading
+{
+    public const string Host = "hrSystemUptime";
+    public const string Engine = "snmpEngineTime";
+    public const string Agent = "sysUpTime";
+
+    public static (long? Ticks, string? Source) Choose(long? hostHundredths, long? engineSeconds, long? agentHundredths)
+    {
+        if (hostHundredths is > 0)
+        {
+            return (hostHundredths, Host);
+        }
+
+        if (engineSeconds is > 0 && engineSeconds.Value <= long.MaxValue / 100)
+        {
+            return (engineSeconds.Value * 100, Engine);
+        }
+
+        if (agentHundredths is > 0)
+        {
+            return (agentHundredths, Agent);
+        }
+
+        return (null, null);
+    }
+
+    public static long Modulus(string? source)
+        => source == Engine ? (1L << 31) * 100 : CounterMath.TimeTicksModulus;
+}
+
+public readonly record struct UptimeDecision(long? StoredTicks, string? StoredSource, long? PendingTicks, bool Alert);
+
+public static class UptimeWatch
+{
+    public static bool SameClock(string? storedSource, string? readingSource)
+    {
+        if (string.IsNullOrEmpty(readingSource))
+        {
+            return false;
+        }
+
+        if (string.IsNullOrEmpty(storedSource))
+        {
+            return readingSource == UptimeReading.Agent;
+        }
+
+        return string.Equals(storedSource, readingSource, StringComparison.Ordinal);
+    }
+
+    public static UptimeDecision Observe(long? stored, string? storedSource, long? pending, long? reading, string? readingSource)
+    {
+        if (reading is null or <= 0 || string.IsNullOrEmpty(readingSource))
+        {
+            return new UptimeDecision(stored, storedSource, pending, false);
+        }
+
+        if (!SameClock(storedSource, readingSource) || stored is null or <= 0)
+        {
+            return new UptimeDecision(reading, readingSource, null, false);
+        }
+
+        if (!CounterMath.IsUptimeReset(stored, reading, storedSource))
+        {
+            return new UptimeDecision(reading, readingSource, null, false);
+        }
+
+        if (pending is null)
+        {
+            return new UptimeDecision(stored, storedSource, reading, false);
+        }
+
+        return new UptimeDecision(reading, readingSource, null, true);
+    }
+}
+
+public readonly record struct CounterSample(ulong Previous, ulong Current, int Bits);
+
+public static class RebootEvidence
+{
+    public static bool CountersShowRestart(IReadOnlyList<CounterSample> samples)
+    {
+        var comparable = 0;
+        var dropped = 0;
+        foreach (var sample in samples)
+        {
+            if (sample.Previous == 0 || sample.Bits is not (32 or 64))
+            {
+                continue;
+            }
+
+            comparable++;
+            if (CounterReset(sample))
+            {
+                dropped++;
+            }
+        }
+
+        return comparable >= 2 && dropped >= 2 && dropped * 2 > comparable;
+    }
+
+    public static bool ShouldOpen(bool uptimeConfirmed, bool dipCorroborated, bool countersResetNow, bool alertsEnabled)
+        => alertsEnabled && uptimeConfirmed && (dipCorroborated || countersResetNow);
+
+    public static bool CounterReset(CounterSample sample)
+    {
+        if (sample.Previous == 0 || sample.Current >= sample.Previous)
+        {
+            return false;
+        }
+
+        if (sample.Bits == 32)
+        {
+            var previous = (long)(sample.Previous & 0xFFFF_FFFFUL);
+            var current = (long)(sample.Current & 0xFFFF_FFFFUL);
+            if (current >= previous || CounterMath.IsTimeTicksWrap(previous, current))
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 }

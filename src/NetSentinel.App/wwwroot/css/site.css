@@ -332,6 +332,7 @@ table input[type="checkbox"], .check input, input[type="checkbox"], input[type="
 .iface-tools { display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: center; margin: 0.2rem 0 0.8rem; }
 tr.unmonitored td { color: var(--muted); }
 .form-grid, .stack { display: grid; gap: 0.85rem; }
+.form-grid > .field { display: flex; flex-direction: column; gap: 0.35rem; color: var(--muted); font-size: 0.85rem; }
 .form-grid { grid-template-columns: 1fr 1fr; }
 .span-2 { grid-column: 1 / -1; }
 .check { flex-direction: row; align-items: center; color: var(--text); background: transparent; }

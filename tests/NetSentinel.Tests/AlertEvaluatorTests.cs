@@ -117,7 +117,30 @@ public class AlertEvaluatorTests
         var previous = new PollSnapshot(true, true, 5, 50_000, Array.Empty<InterfaceSnapshot>(), Array.Empty<CustomSnapshot>());
         var current = new PollSnapshot(true, true, 6, 100, Array.Empty<InterfaceSnapshot>(), Array.Empty<CustomSnapshot>());
         var transitions = AlertEvaluator.Evaluate(Scope, "edge", previous, current, 0, 2, Array.Empty<AlertRuleModel>(), Empty());
-        Assert.Contains(transitions, item => item.Kind == AlertKind.DeviceReboot);
+        var alert = Assert.Single(transitions, item => item.Kind == AlertKind.DeviceReboot);
+        Assert.Equal($"{Scope}:reboot:100", alert.DedupKey);
+
+        var wrap = AlertEvaluator.Evaluate(
+            Scope,
+            "edge",
+            new PollSnapshot(true, true, 5, 4_294_960_000, Array.Empty<InterfaceSnapshot>(), Array.Empty<CustomSnapshot>()),
+            new PollSnapshot(true, true, 6, 5_000, Array.Empty<InterfaceSnapshot>(), Array.Empty<CustomSnapshot>()),
+            0,
+            2,
+            Array.Empty<AlertRuleModel>(),
+            Empty());
+        Assert.DoesNotContain(wrap, item => item.Kind == AlertKind.DeviceReboot);
+
+        var zero = AlertEvaluator.Evaluate(
+            Scope,
+            "edge",
+            previous,
+            new PollSnapshot(true, true, 6, 0, Array.Empty<InterfaceSnapshot>(), Array.Empty<CustomSnapshot>()),
+            0,
+            2,
+            Array.Empty<AlertRuleModel>(),
+            Empty());
+        Assert.DoesNotContain(zero, item => item.Kind == AlertKind.DeviceReboot);
     }
 
     [Fact]
@@ -178,6 +201,35 @@ public class AlertEvaluatorTests
         var rateRule = new AlertRuleModel(2, "climbing", "custom_rate:5", null, ThresholdOperator.GreaterThan, 5, AlertSeverity.Warning);
         var transitions = AlertEvaluator.Evaluate(Scope, "edge", null, current, 0, 2, new[] { valueRule, rateRule }, Empty());
         Assert.Equal(2, transitions.Count(item => item.Kind == AlertKind.Threshold));
+        Assert.All(transitions, item => Assert.StartsWith(Scope + ":", item.DedupKey, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void A_named_custom_metric_matches_every_device_that_has_that_name()
+    {
+        var rule = new AlertRuleModel(4, "inlet", RuleMetrics.ValueMetric("Switch 1 Slot 1 Temp: Inlet_A"), null, ThresholdOperator.GreaterThan, 40, AlertSeverity.Warning);
+        var first = new PollSnapshot(true, true, 1, 10, Array.Empty<InterfaceSnapshot>(), new[] { new CustomSnapshot(9, "Switch 1 Slot 1 Temp: Inlet_A", 55, null) });
+        var second = new PollSnapshot(true, true, 1, 10, Array.Empty<InterfaceSnapshot>(), new[] { new CustomSnapshot(22, "switch 1 slot 1 temp: inlet_a", 70, null) });
+        var other = new PollSnapshot(true, true, 1, 10, Array.Empty<InterfaceSnapshot>(), new[] { new CustomSnapshot(9, "Exhaust", 90, null) });
+
+        var core = AlertEvaluator.Evaluate("device:3", "core", null, first, 0, 2, new[] { rule }, Empty());
+        var edge = AlertEvaluator.Evaluate("device:8", "edge", null, second, 0, 2, new[] { rule }, Empty());
+        var quiet = AlertEvaluator.Evaluate("device:8", "edge", null, other, 0, 2, new[] { rule }, Empty());
+
+        Assert.Single(core);
+        Assert.Single(edge);
+        Assert.Empty(quiet);
+        Assert.Contains("device:3:", core[0].DedupKey, StringComparison.Ordinal);
+        Assert.Contains("device:8:", edge[0].DedupKey, StringComparison.Ordinal);
+        Assert.Contains("Inlet_A", core[0].Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Custom_metric_options_drop_the_device_and_repeat_a_name_once()
+    {
+        var options = RuleMetrics.Options(new[] { "Inlet_A", "inlet_a", "Exhaust" });
+        Assert.Equal(new[] { "Exhaust value", "Exhaust rate", "Inlet_A value", "Inlet_A rate" }, options.Select(item => item.Label).ToArray());
+        Assert.DoesNotContain(options, item => item.Label.Contains('/'));
     }
 
     [Fact]

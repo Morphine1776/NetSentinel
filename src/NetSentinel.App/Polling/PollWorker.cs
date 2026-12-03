@@ -125,7 +125,28 @@ public sealed class PollWorker : BackgroundService
                     states.Where(state => state.Present).Select(ToSnapshot).ToList(),
                     Array.Empty<CustomSnapshot>());
 
-            var uptimeReset = CounterMath.IsUptimeReset(device.LastSysUpTimeTicks, result.SysUpTimeTicks);
+            var uptimeReset = UptimeWatch.SameClock(device.LastUptimeSource, result.UptimeSource)
+                && CounterMath.IsUptimeReset(device.LastSysUpTimeTicks, result.SysUpTimeTicks, device.LastUptimeSource);
+            var countersReset = result.SnmpOk && RebootEvidence.CountersShowRestart(CounterPairs(states, result.Interfaces));
+            var previousUptime = device.LastSysUpTimeTicks;
+            var uptime = result.SnmpOk
+                ? UptimeWatch.Observe(device.LastSysUpTimeTicks, device.LastUptimeSource, device.UptimePendingTicks, result.SysUpTimeTicks, result.UptimeSource)
+                : new UptimeDecision(device.LastSysUpTimeTicks, device.LastUptimeSource, device.UptimePendingTicks, false);
+            var corroborated = device.UptimeDipCorroborated || countersReset;
+            var reboot = RebootEvidence.ShouldOpen(uptime.Alert, device.UptimeDipCorroborated, countersReset, effective.AlertOnReboot.Value);
+            if (result.SnmpOk && uptime.Alert && !reboot)
+            {
+                if (!effective.AlertOnReboot.Value)
+                {
+                    _logger.LogDebug("Reboot alerts are off for {Name}", device.Name);
+                }
+                else
+                {
+                    _logger.LogInformation(
+                        "Uptime on {Name} decreased without an interface-counter restart. Not a reboot; baseline updated.",
+                        device.Name);
+                }
+            }
             var currentInterfaces = new List<InterfaceSnapshot>();
             var monitorRules = effective.InterfaceRules();
             if (result.SnmpOk)
@@ -271,7 +292,10 @@ public sealed class PollWorker : BackgroundService
                 device.ConsecutiveFailures = 0;
                 device.LastSysDescr = result.SysDescr;
                 device.LastSysName = result.SysName;
-                device.LastSysUpTimeTicks = result.SysUpTimeTicks;
+                device.LastSysUpTimeTicks = uptime.StoredTicks;
+                device.LastUptimeSource = uptime.StoredSource;
+                device.UptimePendingTicks = uptime.PendingTicks;
+                device.UptimeDipCorroborated = uptime.PendingTicks is not null && corroborated;
                 device.LastError = null;
             }
             else
@@ -291,9 +315,12 @@ public sealed class PollWorker : BackgroundService
                 haAlert = ApplyHaResult(device, result, effective.AlertOnHaChange.Value);
             }
 
-            var rules = await db.Rules.AsNoTracking()
-                .Where(rule => rule.Enabled && (rule.DeviceId == null || rule.DeviceId == device.Id))
-                .ToListAsync(cancellationToken);
+            var locationKey = LocationGroups.KeyFor(device.Location);
+            var rules = (await db.Rules.AsNoTracking()
+                .Where(rule => rule.Enabled)
+                .ToListAsync(cancellationToken))
+                .Where(rule => RuleService.Applies(rule.DeviceId, rule.LocationKey, device.Id, locationKey))
+                .ToList();
             var openKeys = await db.Alerts.AsNoTracking()
                 .Where(alert => alert.DeviceId == device.Id && alert.State != AlertState.Resolved)
                 .Select(alert => alert.DedupKey)
@@ -303,7 +330,7 @@ public sealed class PollWorker : BackgroundService
                 $"device:{device.Id}",
                 device.Name,
                 previous,
-                new PollSnapshot(result.SnmpOk, result.PingOk, result.ResponseTimeMs, result.SysUpTimeTicks, currentInterfaces, customs),
+                new PollSnapshot(result.SnmpOk, result.PingOk, result.ResponseTimeMs, SnapshotUptime(result.SnmpOk, reboot, previousUptime, uptime), currentInterfaces, customs),
                 device.ConsecutiveFailures,
                 Math.Max(1, settings.FailureThreshold),
                 rules.Select(rule => new AlertRuleModel(rule.Id, rule.Name, rule.Metric, rule.InterfaceFilter, rule.Operator, rule.Threshold, rule.Severity)).ToList(),
@@ -362,6 +389,38 @@ public sealed class PollWorker : BackgroundService
         {
             _logger.LogError(ex, "Poll failed for device {Id}", id);
         }
+    }
+
+    private static long? SnapshotUptime(bool snmpOk, bool reboot, long? previousUptime, UptimeDecision uptime)
+    {
+        if (!snmpOk)
+        {
+            return null;
+        }
+
+        return reboot ? uptime.StoredTicks : uptime.Alert ? previousUptime : uptime.StoredTicks;
+    }
+
+    private static List<CounterSample> CounterPairs(IReadOnlyList<InterfaceState> states, IReadOnlyList<InterfaceReading> readings)
+    {
+        var pairs = new List<CounterSample>();
+        foreach (var state in states)
+        {
+            if (!state.Present || state.OperStatus != 1)
+            {
+                continue;
+            }
+
+            var reading = readings.FirstOrDefault(item => item.IfIndex == state.IfIndex);
+            if (reading is null || reading.CounterBits != state.CounterBits)
+            {
+                continue;
+            }
+
+            pairs.Add(new CounterSample(CounterStorage.Unpack(state.InOctets), reading.InOctets, state.CounterBits));
+        }
+
+        return pairs;
     }
 
     public static AlertTransition? ApplyHaResult(Device device, PollResult result, bool alertOnHaChange)

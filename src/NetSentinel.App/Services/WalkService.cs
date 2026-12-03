@@ -88,7 +88,8 @@ public sealed class WalkService
             IfExcludeAdminDown = written.ExcludeAdminDown,
             IfRequireAlias = written.RequireAlias,
             UnmonitorDown = written.UnmonitorDown,
-            AlertOnHaChange = written.AlertOnHaChange
+            AlertOnHaChange = written.AlertOnHaChange,
+            AlertOnReboot = written.AlertOnReboot
         };
         var catalog = await PolicyStore.LoadAsync(_db, cancellationToken);
         var resolved = catalog.Resolve(preview);

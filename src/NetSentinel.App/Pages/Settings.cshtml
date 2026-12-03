@@ -1,8 +1,8 @@
 @page "/settings"
 @model SettingsModel
+@using NetSentinel.Core
 @{
     ViewData["Title"] = "Settings";
-    string DeviceName(int? id) => id is int value ? Model.Devices.FirstOrDefault(device => device.Id == value)?.Name ?? "Missing device" : "All devices";
 }
 <header class="top">
     <div>
@@ -128,13 +128,16 @@
                 {
                     <tr>
                         <td data-label="Rule">@rule.Name @if (!rule.Enabled) {<span class="pill">off</span>}</td>
-                        <td data-label="Scope">@DeviceName(rule.DeviceId)</td>
-                        <td data-label="Metric" class="mono">@rule.Metric</td>
+                        <td data-label="Scope">@Model.ScopeLabel(rule)</td>
+                        <td data-label="Metric" class="mono">@RuleMetrics.Describe(rule.Metric) @if (Model.MetricMissing(rule.Metric)) { <span class="pill">metric not found</span> }</td>
                         <td data-label="Condition" class="mono">@rule.Operator @rule.Threshold.ToString("0.##") @rule.Severity</td>
                         <td data-label="Actions">
-                            <form method="post" asp-page-handler="DeleteRule" asp-route-ruleId="@rule.Id">
-                                <button class="btn tiny danger" type="submit">Delete</button>
-                            </form>
+                            <div class="actions">
+                                <a class="btn tiny" href="/settings?edit=@rule.Id">Edit</a>
+                                <form method="post" asp-page-handler="DeleteRule" asp-route-ruleId="@rule.Id">
+                                    <button class="btn tiny danger" type="submit">Delete</button>
+                                </form>
+                            </div>
                         </td>
                     </tr>
                 }
@@ -144,17 +147,49 @@
     }
 
     <form method="post" asp-page-handler="Rule" class="form-grid rule-form">
+        <input type="hidden" asp-for="Rule.Id" />
+        @if (Model.Rule.Id is int)
+        {
+            <h3 class="span-2">Edit rule</h3>
+        }
         <label>
             Name
             <input asp-for="Rule.Name" maxlength="80" required placeholder="Uplink over 80%" />
         </label>
         <label>
-            Device
-            <select asp-for="Rule.DeviceId">
-                <option value="">All devices</option>
+            Scope
+            <select name="Rule.Scope">
+                @if (Model.Rule.Scope == "")
+                {
+                    <option value="" selected>All devices</option>
+                }
+                else
+                {
+                    <option value="">All devices</option>
+                }
+                @foreach (var location in Model.Locations)
+                {
+                    var value = "location:" + location.Key;
+                    if (Model.Rule.Scope == value)
+                    {
+                        <option value="@value" selected>@location.Display</option>
+                    }
+                    else
+                    {
+                        <option value="@value">@location.Display</option>
+                    }
+                }
                 @foreach (var device in Model.Devices)
                 {
-                    <option value="@device.Id">@device.Name</option>
+                    var value = "device:" + device.Id;
+                    if (Model.Rule.Scope == value)
+                    {
+                        <option value="@value" selected>@device.Name</option>
+                    }
+                    else
+                    {
+                        <option value="@value">@device.Name</option>
+                    }
                 }
             </select>
         </label>
@@ -166,10 +201,13 @@
                 <option value="out_bps">Outbound bitrate (bps)</option>
                 <option value="in_util">Inbound utilization (%)</option>
                 <option value="out_util">Outbound utilization (%)</option>
-                @foreach (var oid in Model.Oids)
+                @foreach (var option in Model.CustomMetricOptions)
                 {
-                    <option value="custom:@oid.Id">@oid.Device?.Name / @oid.Name value</option>
-                    <option value="custom_rate:@oid.Id">@oid.Device?.Name / @oid.Name rate</option>
+                    <option value="@option.Value">@option.Label</option>
+                }
+                @if (Model.MetricMissing(Model.Rule.Metric))
+                {
+                    <option value="@Model.Rule.Metric">@RuleMetrics.Describe(Model.Rule.Metric) (metric not found)</option>
                 }
             </select>
         </label>
@@ -194,7 +232,7 @@
             Severity
             <select asp-for="Rule.Severity">
                 <option value="Info">Info</option>
-                <option value="Warning" selected>Warning</option>
+                <option value="Warning">Warning</option>
                 <option value="Critical">Critical</option>
             </select>
         </label>
@@ -203,7 +241,15 @@
             <span>Enabled</span>
         </label>
         <div class="actions span-2">
-            <button class="btn primary" type="submit">Add rule</button>
+            @if (Model.Rule.Id is int)
+            {
+                <button class="btn primary" type="submit">Save changes</button>
+                <a class="btn" href="/settings">Cancel</a>
+            }
+            else
+            {
+                <button class="btn primary" type="submit">Add rule</button>
+            }
         </div>
     </form>
 </section>

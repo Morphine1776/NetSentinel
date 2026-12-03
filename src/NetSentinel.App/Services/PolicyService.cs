@@ -47,6 +47,8 @@ public sealed class PolicyForm
     public bool UnmonitorDown { get; set; }
     public bool UseAlertOnHaChange { get; set; }
     public bool AlertOnHaChange { get; set; } = true;
+    public bool UseAlertOnReboot { get; set; }
+    public bool AlertOnReboot { get; set; } = true;
 }
 
 public sealed class PolicyCatalog
@@ -154,7 +156,8 @@ public static class PolicyStore
     public static async Task EnsureLocationAsync(AppDbContext db, string? location, CancellationToken cancellationToken = default)
     {
         var key = LocationGroups.KeyFor(location);
-        var exists = await db.Policies.AnyAsync(policy => policy.Scope == "location" && policy.LocationKey == key, cancellationToken);
+        var exists = db.Policies.Local.Any(policy => policy.Scope == "location" && policy.LocationKey == key)
+            || await db.Policies.AnyAsync(policy => policy.Scope == "location" && policy.LocationKey == key, cancellationToken);
         if (exists)
         {
             return;
@@ -202,7 +205,8 @@ public static class PolicyStore
         ExcludeAdminDown = device.IfExcludeAdminDown,
         RequireAlias = device.IfRequireAlias,
         UnmonitorDown = device.UnmonitorDown,
-        AlertOnHaChange = device.AlertOnHaChange
+        AlertOnHaChange = device.AlertOnHaChange,
+        AlertOnReboot = device.AlertOnReboot
     };
 
     public static PolicyValues FromPolicy(MonitorPolicy policy) => new()
@@ -225,7 +229,8 @@ public static class PolicyStore
         ExcludeAdminDown = policy.IfExcludeAdminDown,
         RequireAlias = policy.IfRequireAlias,
         UnmonitorDown = policy.UnmonitorDown,
-        AlertOnHaChange = policy.AlertOnHaChange
+        AlertOnHaChange = policy.AlertOnHaChange,
+        AlertOnReboot = policy.AlertOnReboot
     };
 
     public static void WriteDevice(Device device, PolicyValues values)
@@ -249,6 +254,7 @@ public static class PolicyStore
         device.IfRequireAlias = values.RequireAlias;
         device.UnmonitorDown = values.UnmonitorDown;
         device.AlertOnHaChange = values.AlertOnHaChange;
+        device.AlertOnReboot = values.AlertOnReboot;
     }
 
     public static void WritePolicy(MonitorPolicy policy, PolicyValues values)
@@ -272,6 +278,7 @@ public static class PolicyStore
         policy.IfRequireAlias = values.RequireAlias;
         policy.UnmonitorDown = values.UnmonitorDown;
         policy.AlertOnHaChange = values.AlertOnHaChange;
+        policy.AlertOnReboot = values.AlertOnReboot;
     }
 
     public static PolicyForm FormFrom(PolicyValues values, ResolvedPolicy effective)
@@ -315,7 +322,9 @@ public static class PolicyStore
             UseUnmonitorDown = values.UnmonitorDown is not null,
             UnmonitorDown = values.UnmonitorDown ?? effective.UnmonitorDown.Value,
             UseAlertOnHaChange = values.AlertOnHaChange is not null,
-            AlertOnHaChange = values.AlertOnHaChange ?? effective.AlertOnHaChange.Value
+            AlertOnHaChange = values.AlertOnHaChange ?? effective.AlertOnHaChange.Value,
+            UseAlertOnReboot = values.AlertOnReboot is not null,
+            AlertOnReboot = values.AlertOnReboot ?? effective.AlertOnReboot.Value
         };
     }
 
@@ -327,7 +336,7 @@ public static class PolicyStore
             form.UseVersion = form.UseCommunity = form.UseV3User = form.UseV3AuthProtocol = form.UseV3PrivProtocol = true;
             form.UsePort = form.UsePollInterval = form.UseTimeout = form.UseRetries = true;
             form.UseIfInclude = form.UseIfExclude = form.UseIfSyntax = form.UseIfMatch = true;
-            form.UseExcludeAdminDown = form.UseRequireAlias = form.UseUnmonitorDown = form.UseAlertOnHaChange = true;
+            form.UseExcludeAdminDown = form.UseRequireAlias = form.UseUnmonitorDown = form.UseAlertOnHaChange = form.UseAlertOnReboot = true;
             form.UseV3AuthSecret = true;
             form.UseV3PrivSecret = true;
         }
@@ -351,6 +360,7 @@ public static class PolicyStore
         next.RequireAlias = form.UseRequireAlias ? form.RequireAlias : null;
         next.UnmonitorDown = form.UseUnmonitorDown ? form.UnmonitorDown : null;
         next.AlertOnHaChange = form.UseAlertOnHaChange ? form.AlertOnHaChange : null;
+        next.AlertOnReboot = form.UseAlertOnReboot ? form.AlertOnReboot : null;
         return next;
     }
 
@@ -381,6 +391,7 @@ public static class PolicyStore
         if (written.RequireAlias is bool alias && alias == inherited.RequireAlias.Value) written.RequireAlias = null;
         if (written.UnmonitorDown is bool down && down == inherited.UnmonitorDown.Value) written.UnmonitorDown = null;
         if (written.AlertOnHaChange is bool alert && alert == inherited.AlertOnHaChange.Value) written.AlertOnHaChange = null;
+        if (written.AlertOnReboot is bool reboot && reboot == inherited.AlertOnReboot.Value) written.AlertOnReboot = null;
         return written;
     }
 
@@ -493,7 +504,8 @@ public static class PolicyStore
             excludeAdminDown = Field(stored.ExcludeAdminDown is null, effective.ExcludeAdminDown, effective.ExcludeAdminDown.Value),
             requireAlias = Field(stored.RequireAlias is null, effective.RequireAlias, effective.RequireAlias.Value),
             unmonitorDown = Field(stored.UnmonitorDown is null, effective.UnmonitorDown, effective.UnmonitorDown.Value),
-            alertOnHaChange = Field(stored.AlertOnHaChange is null, effective.AlertOnHaChange, effective.AlertOnHaChange.Value)
+            alertOnHaChange = Field(stored.AlertOnHaChange is null, effective.AlertOnHaChange, effective.AlertOnHaChange.Value),
+            alertOnReboot = Field(stored.AlertOnReboot is null, effective.AlertOnReboot, effective.AlertOnReboot.Value)
         };
     }
 

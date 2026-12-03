@@ -30,6 +30,8 @@ public sealed class Device
     public string? LastSysName { get; set; }
     public string? LastSysDescr { get; set; }
     public long? LastSysUpTimeTicks { get; set; }
+    public string? LastUptimeSource { get; set; }
+    public long? UptimePendingTicks { get; set; }
     public DateTime? LastPollAt { get; set; }
     public string? LastError { get; set; }
     public int ConsecutiveFailures { get; set; }
@@ -47,6 +49,8 @@ public sealed class Device
     public bool? IfRequireAlias { get; set; }
     public bool? UnmonitorDown { get; set; }
     public bool? AlertOnHaChange { get; set; }
+    public bool? AlertOnReboot { get; set; }
+    public bool UptimeDipCorroborated { get; set; }
     public string? HaState { get; set; }
     public string? HaPeerState { get; set; }
     public string? HaVendor { get; set; }
@@ -183,6 +187,7 @@ public sealed class AlertRule
 {
     public int Id { get; set; }
     public int? DeviceId { get; set; }
+    public string? LocationKey { get; set; }
     public string Name { get; set; } = "";
     public string Metric { get; set; } = "response_ms";
     public string? InterfaceFilter { get; set; }
@@ -217,6 +222,7 @@ public sealed class MonitorPolicy
     public bool? IfRequireAlias { get; set; }
     public bool? UnmonitorDown { get; set; }
     public bool? AlertOnHaChange { get; set; }
+    public bool? AlertOnReboot { get; set; }
 }
 
 public sealed class AppSetting

@@ -37,15 +37,28 @@ public sealed class SettingsModel : PageModel
 
     public List<CustomOid> Oids { get; private set; } = new();
 
+    public List<LocationChoice> Locations { get; private set; } = new();
+
+    public IReadOnlyList<(string Value, string Label)> CustomMetricOptions
+        => RuleMetrics.Options(Oids.Select(oid => oid.Name));
+
     public List<string> Errors { get; private set; } = new();
 
     [TempData]
     public string? Notice { get; set; }
 
-    public async Task OnGetAsync()
+    public async Task OnGetAsync(int? edit)
     {
         await LoadAsync();
         Form = SettingsForm.From(Settings);
+        if (edit is int ruleId)
+        {
+            var rule = Rules.FirstOrDefault(item => item.Id == ruleId);
+            if (rule is not null)
+            {
+                Rule = ToInput(rule);
+            }
+        }
     }
 
     public async Task<IActionResult> OnPostAsync()
@@ -88,16 +101,18 @@ public sealed class SettingsModel : PageModel
 
     public async Task<IActionResult> OnPostRuleAsync()
     {
-        var (rule, errors) = await _rules.SaveAsync(Rule);
-        if (errors.Count > 0 || rule is null)
+        var saved = await _rules.SaveAsync(Rule);
+        if (saved.Errors.Count > 0 || saved.Rule is null)
         {
-            Errors = errors;
+            Errors = saved.Errors;
             await LoadAsync();
             Form = SettingsForm.From(Settings);
             return Page();
         }
 
-        Notice = "Alert rule saved.";
+        Notice = saved.ClosedAlerts > 0
+            ? "Alert rule saved. Open alerts for the previous condition were closed. The next poll opens a new one if the new condition is met."
+            : "Alert rule saved.";
         return RedirectToPage();
     }
 
@@ -129,7 +144,64 @@ public sealed class SettingsModel : PageModel
         Rules = await _db.Rules.AsNoTracking().OrderBy(rule => rule.Name).ToListAsync();
         Devices = await _db.Devices.AsNoTracking().OrderBy(device => device.Name).ToListAsync();
         Oids = await _db.CustomOids.AsNoTracking().Include(oid => oid.Device).OrderBy(oid => oid.Name).ToListAsync();
+        Locations = await _db.Policies.AsNoTracking()
+            .Where(policy => policy.Scope == "location")
+            .OrderBy(policy => policy.DisplayName)
+            .Select(policy => new LocationChoice(policy.LocationKey, policy.DisplayName))
+            .ToListAsync();
     }
+
+    public string ScopeLabel(AlertRule rule)
+    {
+        if (rule.DeviceId is int id)
+        {
+            return Devices.FirstOrDefault(device => device.Id == id)?.Name ?? "Missing device";
+        }
+
+        if (!string.IsNullOrWhiteSpace(rule.LocationKey))
+        {
+            return Locations.FirstOrDefault(location => location.Key == rule.LocationKey)?.Display ?? rule.LocationKey;
+        }
+
+        return "All devices";
+    }
+
+    public static string ScopeValue(AlertRule rule)
+    {
+        if (rule.DeviceId is int id)
+        {
+            return "device:" + id.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        }
+
+        return string.IsNullOrWhiteSpace(rule.LocationKey) ? "" : "location:" + rule.LocationKey;
+    }
+
+    public bool MetricMissing(string? metric) => MetricMissing(metric, Oids.Select(oid => oid.Name));
+
+    public static bool MetricMissing(string? metric, IEnumerable<string> names)
+    {
+        if (!RuleMetrics.TrySplit(metric, out _, out var token))
+        {
+            return false;
+        }
+
+        return !names.Any(name => string.Equals(name.Trim(), token, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static RuleInput ToInput(AlertRule rule) => new()
+    {
+        Id = rule.Id,
+        Name = rule.Name,
+        Scope = ScopeValue(rule),
+        Metric = rule.Metric,
+        InterfaceFilter = rule.InterfaceFilter,
+        Operator = rule.Operator,
+        Threshold = rule.Threshold,
+        Severity = rule.Severity,
+        Enabled = rule.Enabled
+    };
+
+    public sealed record LocationChoice(string Key, string Display);
 
     public sealed class SettingsForm
     {

@@ -371,8 +371,14 @@ public static class ApiEndpoints
 
         api.MapPost("/rules", async (RuleInput input, RuleService rules) =>
         {
-            var (rule, errors) = await rules.SaveAsync(input);
-            return errors.Count == 0 ? Results.Json(rule, statusCode: StatusCodes.Status201Created) : Results.BadRequest(new { errors });
+            var saved = await rules.SaveAsync(input);
+            if (saved.Errors.Count > 0)
+            {
+                return Results.BadRequest(new { errors = saved.Errors });
+            }
+
+            var status = input.Id is null ? StatusCodes.Status201Created : StatusCodes.Status200OK;
+            return Results.Json(saved.Rule, statusCode: status);
         });
 
         api.MapDelete("/rules/{id:int}", async (int id, RuleService rules) =>

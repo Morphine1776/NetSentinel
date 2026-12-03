@@ -31,6 +31,7 @@ public sealed class PolicyValues
     public bool? RequireAlias { get; set; }
     public bool? UnmonitorDown { get; set; }
     public bool? AlertOnHaChange { get; set; }
+    public bool? AlertOnReboot { get; set; }
 
     public static PolicyValues BuiltInDefaults() => new()
     {
@@ -52,7 +53,8 @@ public sealed class PolicyValues
         ExcludeAdminDown = false,
         RequireAlias = false,
         UnmonitorDown = false,
-        AlertOnHaChange = true
+        AlertOnHaChange = true,
+        AlertOnReboot = true
     };
 }
 
@@ -79,6 +81,7 @@ public sealed class ResolvedPolicy
     public ResolvedValue<bool> RequireAlias { get; init; } = null!;
     public ResolvedValue<bool> UnmonitorDown { get; init; } = null!;
     public ResolvedValue<bool> AlertOnHaChange { get; init; } = null!;
+    public ResolvedValue<bool> AlertOnReboot { get; init; } = null!;
 
     public InterfaceMonitorRules InterfaceRules()
     {
@@ -135,7 +138,8 @@ public static class PolicyResolver
             ExcludeAdminDown = Pick(device?.ExcludeAdminDown, location?.ExcludeAdminDown, (root.ExcludeAdminDown ?? fallback.ExcludeAdminDown)!.Value, place),
             RequireAlias = Pick(device?.RequireAlias, location?.RequireAlias, (root.RequireAlias ?? fallback.RequireAlias)!.Value, place),
             UnmonitorDown = Pick(device?.UnmonitorDown, location?.UnmonitorDown, (root.UnmonitorDown ?? fallback.UnmonitorDown)!.Value, place),
-            AlertOnHaChange = Pick(device?.AlertOnHaChange, location?.AlertOnHaChange, (root.AlertOnHaChange ?? fallback.AlertOnHaChange)!.Value, place)
+            AlertOnHaChange = Pick(device?.AlertOnHaChange, location?.AlertOnHaChange, (root.AlertOnHaChange ?? fallback.AlertOnHaChange)!.Value, place),
+            AlertOnReboot = Pick(device?.AlertOnReboot, location?.AlertOnReboot, (root.AlertOnReboot ?? fallback.AlertOnReboot)!.Value, place)
         };
     }
 

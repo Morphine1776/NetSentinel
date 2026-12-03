@@ -176,6 +176,8 @@ public static class SchemaUpgrader
         await AddColumn(connection, columns, "Retries", "ALTER TABLE Devices ADD COLUMN Retries INTEGER NULL", cancellationToken);
         await AddColumn(connection, columns, "UnmonitorDown", "ALTER TABLE Devices ADD COLUMN UnmonitorDown INTEGER NULL", cancellationToken);
         await AddColumn(connection, columns, "AlertOnHaChange", "ALTER TABLE Devices ADD COLUMN AlertOnHaChange INTEGER NULL", cancellationToken);
+        await AddColumn(connection, columns, "AlertOnReboot", "ALTER TABLE Devices ADD COLUMN AlertOnReboot INTEGER NULL", cancellationToken);
+        await AddColumn(connection, columns, "UptimeDipCorroborated", "ALTER TABLE Devices ADD COLUMN UptimeDipCorroborated INTEGER NOT NULL DEFAULT 0", cancellationToken);
         await AddColumn(connection, columns, "HaState", "ALTER TABLE Devices ADD COLUMN HaState TEXT NULL", cancellationToken);
         await AddColumn(connection, columns, "HaPeerState", "ALTER TABLE Devices ADD COLUMN HaPeerState TEXT NULL", cancellationToken);
         await AddColumn(connection, columns, "HaVendor", "ALTER TABLE Devices ADD COLUMN HaVendor TEXT NULL", cancellationToken);
@@ -234,7 +236,8 @@ public static class SchemaUpgrader
                 IfExcludeAdminDown INTEGER NULL,
                 IfRequireAlias INTEGER NULL,
                 UnmonitorDown INTEGER NULL,
-                AlertOnHaChange INTEGER NULL
+                AlertOnHaChange INTEGER NULL,
+                AlertOnReboot INTEGER NULL
             )
             """,
             "CREATE UNIQUE INDEX IF NOT EXISTS IX_MonitorPolicies_Scope_LocationKey ON MonitorPolicies (Scope, LocationKey)"
@@ -246,6 +249,11 @@ public static class SchemaUpgrader
         }
 
         await MigrateCustomRulesAsync(connection, cancellationToken);
+        var policyColumns = await ReadColumnNames(connection, "MonitorPolicies", cancellationToken);
+        if (policyColumns.Count > 0)
+        {
+            await AddColumn(connection, policyColumns, "AlertOnReboot", "ALTER TABLE MonitorPolicies ADD COLUMN AlertOnReboot INTEGER NULL", cancellationToken);
+        }
     }
 
     private static async Task MigrateCustomRulesAsync(System.Data.Common.DbConnection connection, CancellationToken cancellationToken)

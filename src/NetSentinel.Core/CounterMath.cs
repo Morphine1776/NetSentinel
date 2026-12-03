@@ -80,7 +80,7 @@ public static class CounterMath
 
     public const long TimeTicksModulus = 1L << 32;
 
-    public static bool IsUptimeReset(long? previousTicks, long? currentTicks)
+    public static bool IsUptimeReset(long? previousTicks, long? currentTicks, string? source = null)
     {
         if (previousTicks is not long previous || previous <= 0)
         {
@@ -92,19 +92,19 @@ public static class CounterMath
             return false;
         }
 
-        return !IsTimeTicksWrap(previous, current);
+        return !IsTimeTicksWrap(previous, current, UptimeReading.Modulus(source));
     }
 
-    public static bool IsTimeTicksWrap(long previous, long current)
+    public static bool IsTimeTicksWrap(long previous, long current, long modulus = TimeTicksModulus)
     {
-        if (previous <= 0 || current <= 0 || current >= previous || previous >= TimeTicksModulus)
+        if (modulus <= 1 || previous <= 0 || current <= 0 || current >= previous || previous >= modulus)
         {
             return false;
         }
 
         const long oneDayTicks = 24L * 60 * 60 * 100;
-        var wrapForward = (TimeTicksModulus - previous) + current;
-        return previous > TimeTicksModulus - oneDayTicks && wrapForward <= oneDayTicks;
+        var wrapForward = (modulus - previous) + current;
+        return previous > modulus - oneDayTicks && wrapForward <= oneDayTicks;
     }
 
     public static string FormatBitsPerSecond(double bitsPerSecond)
@@ -160,6 +160,9 @@ public static class UptimeReading
 
         return (null, null);
     }
+
+    public static long Modulus(string? source)
+        => source == Engine ? (1L << 31) * 100 : CounterMath.TimeTicksModulus;
 }
 
 public readonly record struct UptimeDecision(long? StoredTicks, string? StoredSource, long? PendingTicks, bool Alert);
@@ -193,7 +196,7 @@ public static class UptimeWatch
             return new UptimeDecision(reading, readingSource, null, false);
         }
 
-        if (!CounterMath.IsUptimeReset(stored, reading))
+        if (!CounterMath.IsUptimeReset(stored, reading, storedSource))
         {
             return new UptimeDecision(reading, readingSource, null, false);
         }
@@ -204,5 +207,54 @@ public static class UptimeWatch
         }
 
         return new UptimeDecision(reading, readingSource, null, true);
+    }
+}
+
+public readonly record struct CounterSample(ulong Previous, ulong Current, int Bits);
+
+public static class RebootEvidence
+{
+    public static bool CountersShowRestart(IReadOnlyList<CounterSample> samples)
+    {
+        var comparable = 0;
+        var dropped = 0;
+        foreach (var sample in samples)
+        {
+            if (sample.Previous == 0 || sample.Bits is not (32 or 64))
+            {
+                continue;
+            }
+
+            comparable++;
+            if (CounterReset(sample))
+            {
+                dropped++;
+            }
+        }
+
+        return comparable >= 2 && dropped >= 2 && dropped * 2 > comparable;
+    }
+
+    public static bool ShouldOpen(bool uptimeConfirmed, bool dipCorroborated, bool countersResetNow, bool alertsEnabled)
+        => alertsEnabled && uptimeConfirmed && (dipCorroborated || countersResetNow);
+
+    public static bool CounterReset(CounterSample sample)
+    {
+        if (sample.Previous == 0 || sample.Current >= sample.Previous)
+        {
+            return false;
+        }
+
+        if (sample.Bits == 32)
+        {
+            var previous = (long)(sample.Previous & 0xFFFF_FFFFUL);
+            var current = (long)(sample.Current & 0xFFFF_FFFFUL);
+            if (current >= previous || CounterMath.IsTimeTicksWrap(previous, current))
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 }

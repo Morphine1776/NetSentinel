@@ -36,6 +36,9 @@ public class SchemaUpgradeTests
             Assert.Contains("HaPendingCount", deviceColumns);
             Assert.Contains("LastUptimeSource", deviceColumns);
             Assert.Contains("UptimePendingTicks", deviceColumns);
+            Assert.Contains("AlertOnReboot", deviceColumns);
+            Assert.Contains("UptimeDipCorroborated", deviceColumns);
+            Assert.Contains("AlertOnReboot", await Columns(connection, "MonitorPolicies"));
             Assert.Contains("Monitored", interfaceColumns);
             Assert.Contains("MonitorOverride", interfaceColumns);
 

@@ -52,7 +52,7 @@
     </div>
     <div class="wide">
         <span>Effective policy</span>
-        <strong>@TextFormat.Version(Model.Effective.Version.Value) @PolicyStore.Phrase(Model.Effective.Version) · port @Model.Effective.Port.Value @PolicyStore.Phrase(Model.Effective.Port) · every @Model.Effective.PollIntervalSeconds.Value s · timeout @Model.Effective.TimeoutMs.Value ms · @Model.Effective.Retries.Value retries · HA alerts @(Model.Effective.AlertOnHaChange.Value ? "on" : "off") @PolicyStore.Phrase(Model.Effective.AlertOnHaChange)</strong>
+        <strong>@TextFormat.Version(Model.Effective.Version.Value) @PolicyStore.Phrase(Model.Effective.Version) · port @Model.Effective.Port.Value @PolicyStore.Phrase(Model.Effective.Port) · every @Model.Effective.PollIntervalSeconds.Value s · timeout @Model.Effective.TimeoutMs.Value ms · @Model.Effective.Retries.Value retries · HA alerts @(Model.Effective.AlertOnHaChange.Value ? "on" : "off") @PolicyStore.Phrase(Model.Effective.AlertOnHaChange) · reboot alerts @(Model.Effective.AlertOnReboot.Value ? "on" : "off") @PolicyStore.Phrase(Model.Effective.AlertOnReboot)</strong>
     </div>
     <div class="wide">
         <span>sysDescr</span>

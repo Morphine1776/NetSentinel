@@ -49,6 +49,8 @@ public sealed class Device
     public bool? IfRequireAlias { get; set; }
     public bool? UnmonitorDown { get; set; }
     public bool? AlertOnHaChange { get; set; }
+    public bool? AlertOnReboot { get; set; }
+    public bool UptimeDipCorroborated { get; set; }
     public string? HaState { get; set; }
     public string? HaPeerState { get; set; }
     public string? HaVendor { get; set; }
@@ -220,6 +222,7 @@ public sealed class MonitorPolicy
     public bool? IfRequireAlias { get; set; }
     public bool? UnmonitorDown { get; set; }
     public bool? AlertOnHaChange { get; set; }
+    public bool? AlertOnReboot { get; set; }
 }
 
 public sealed class AppSetting

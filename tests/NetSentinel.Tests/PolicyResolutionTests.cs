@@ -91,6 +91,8 @@ public class PolicyResolutionTests
         Assert.False(form.UseExcludeAdminDown);
         Assert.False(form.UseUnmonitorDown);
         Assert.False(form.UseAlertOnHaChange);
+        Assert.False(form.UseAlertOnReboot);
+        Assert.True(form.AlertOnReboot);
         Assert.Equal("*uplink*", form.IfInclude);
         Assert.Equal("vlan.*;ae2.*", form.IfExclude);
 
@@ -102,6 +104,27 @@ public class PolicyResolutionTests
         Assert.Null(written.IfExcludePattern);
         Assert.Null(written.ExcludeAdminDown);
         Assert.Null(written.UnmonitorDown);
+        Assert.Null(written.AlertOnReboot);
+    }
+
+    [Fact]
+    public void Reboot_alerts_inherit_and_a_device_override_wins()
+    {
+        var globalOn = PolicyValues.BuiltInDefaults();
+        var off = new PolicyValues { AlertOnReboot = false };
+        Assert.True(PolicyResolver.Resolve(globalOn, null, new PolicyValues(), "Global").AlertOnReboot.Value);
+        Assert.Equal(PolicyScope.Global, PolicyResolver.Resolve(globalOn, null, new PolicyValues(), "Global").AlertOnReboot.Scope);
+
+        var fromLocation = PolicyResolver.Resolve(globalOn, off, new PolicyValues(), "FMC");
+        Assert.False(fromLocation.AlertOnReboot.Value);
+        Assert.Equal(PolicyScope.Location, fromLocation.AlertOnReboot.Scope);
+
+        var fromDevice = PolicyResolver.Resolve(globalOn, null, off, "FMC");
+        Assert.False(fromDevice.AlertOnReboot.Value);
+        Assert.Equal(PolicyScope.Device, fromDevice.AlertOnReboot.Scope);
+
+        var cleared = PolicyStore.ApplyForm(off, new PolicyForm { UseAlertOnReboot = false, AlertOnReboot = true }, inheritAllowed: true);
+        Assert.Null(cleared.AlertOnReboot);
     }
 
     [Fact]

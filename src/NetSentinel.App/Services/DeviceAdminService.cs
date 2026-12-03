@@ -237,7 +237,8 @@ public sealed class DeviceAdminService
                 IfExcludeAdminDown = written.ExcludeAdminDown,
                 IfRequireAlias = written.RequireAlias,
                 UnmonitorDown = written.UnmonitorDown,
-                AlertOnHaChange = written.AlertOnHaChange
+                AlertOnHaChange = written.AlertOnHaChange,
+                AlertOnReboot = written.AlertOnReboot
             };
             errors.AddRange(PolicyStore.Validate(catalog.Resolve(preview), written, requireConcrete: false));
         }

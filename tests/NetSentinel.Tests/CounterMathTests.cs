@@ -108,6 +108,8 @@ public class CounterMathTests
         Assert.False(CounterMath.IsUptimeReset(10, null));
         Assert.False(CounterMath.IsUptimeReset(10_000, 0));
         Assert.False(CounterMath.IsUptimeReset(4_294_960_000, 5_000));
+        Assert.False(CounterMath.IsUptimeReset(214_748_363_800, 5_000, UptimeReading.Engine));
+        Assert.True(CounterMath.IsUptimeReset(43_200_000, 100, UptimeReading.Engine));
     }
 
     [Fact]
@@ -162,6 +164,55 @@ public class CounterMathTests
         Assert.False(wrapped.Alert);
         Assert.Equal(5_000, wrapped.StoredTicks);
         Assert.Null(wrapped.PendingTicks);
+    }
+
+    [Fact]
+    public void An_agent_restart_without_counter_resets_is_not_a_reboot()
+    {
+        var dip = UptimeWatch.Observe(8_000_000, UptimeReading.Host, null, 300, UptimeReading.Host);
+        var confirmed = UptimeWatch.Observe(dip.StoredTicks, dip.StoredSource, dip.PendingTicks, 800, UptimeReading.Host);
+        Assert.True(confirmed.Alert);
+        var steady = new[]
+        {
+            new CounterSample(1_000_000, 1_100_000, 64),
+            new CounterSample(2_000_000, 2_100_000, 64),
+            new CounterSample(3_000_000, 3_200_000, 64)
+        };
+        Assert.False(RebootEvidence.CountersShowRestart(steady));
+        Assert.False(RebootEvidence.ShouldOpen(confirmed.Alert, dipCorroborated: false, countersResetNow: false, alertsEnabled: true));
+    }
+
+    [Fact]
+    public void A_reboot_that_resets_most_counters_alerts_and_one_cleared_port_does_not()
+    {
+        var restarted = new[]
+        {
+            new CounterSample(5_000_000, 100, 64),
+            new CounterSample(8_000_000, 50, 64),
+            new CounterSample(1_000, 1_200, 64)
+        };
+        Assert.True(RebootEvidence.CountersShowRestart(restarted));
+        Assert.True(RebootEvidence.ShouldOpen(true, false, true, true));
+
+        var oneClear = new[]
+        {
+            new CounterSample(5_000_000, 0, 64),
+            new CounterSample(8_000_000, 8_100_000, 64),
+            new CounterSample(2_000_000, 2_100_000, 64)
+        };
+        Assert.False(RebootEvidence.CountersShowRestart(oneClear));
+        Assert.False(RebootEvidence.ShouldOpen(true, false, false, true));
+        Assert.False(RebootEvidence.ShouldOpen(true, true, false, alertsEnabled: false));
+    }
+
+    [Fact]
+    public void A_pre_fix_sample_does_not_compare_a_new_host_clock()
+    {
+        var switched = UptimeWatch.Observe(9_000_000, null, null, 200, UptimeReading.Host);
+        Assert.False(switched.Alert);
+        Assert.Equal(UptimeReading.Host, switched.StoredSource);
+        Assert.Equal(200, switched.StoredTicks);
+        Assert.Null(switched.PendingTicks);
     }
 
     [Fact]

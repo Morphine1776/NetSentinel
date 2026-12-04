@@ -112,35 +112,12 @@ public class AlertEvaluatorTests
     }
 
     [Fact]
-    public void Reboot_is_reported_when_uptime_decreases()
+    public void The_evaluator_does_not_emit_a_reboot_alert()
     {
         var previous = new PollSnapshot(true, true, 5, 50_000, Array.Empty<InterfaceSnapshot>(), Array.Empty<CustomSnapshot>());
         var current = new PollSnapshot(true, true, 6, 100, Array.Empty<InterfaceSnapshot>(), Array.Empty<CustomSnapshot>());
         var transitions = AlertEvaluator.Evaluate(Scope, "edge", previous, current, 0, 2, Array.Empty<AlertRuleModel>(), Empty());
-        var alert = Assert.Single(transitions, item => item.Kind == AlertKind.DeviceReboot);
-        Assert.Equal($"{Scope}:reboot:100", alert.DedupKey);
-
-        var wrap = AlertEvaluator.Evaluate(
-            Scope,
-            "edge",
-            new PollSnapshot(true, true, 5, 4_294_960_000, Array.Empty<InterfaceSnapshot>(), Array.Empty<CustomSnapshot>()),
-            new PollSnapshot(true, true, 6, 5_000, Array.Empty<InterfaceSnapshot>(), Array.Empty<CustomSnapshot>()),
-            0,
-            2,
-            Array.Empty<AlertRuleModel>(),
-            Empty());
-        Assert.DoesNotContain(wrap, item => item.Kind == AlertKind.DeviceReboot);
-
-        var zero = AlertEvaluator.Evaluate(
-            Scope,
-            "edge",
-            previous,
-            new PollSnapshot(true, true, 6, 0, Array.Empty<InterfaceSnapshot>(), Array.Empty<CustomSnapshot>()),
-            0,
-            2,
-            Array.Empty<AlertRuleModel>(),
-            Empty());
-        Assert.DoesNotContain(zero, item => item.Kind == AlertKind.DeviceReboot);
+        Assert.DoesNotContain(transitions, item => item.Kind == AlertKind.DeviceReboot);
     }
 
     [Fact]
@@ -189,7 +166,8 @@ public class AlertEvaluatorTests
         var transitions = AlertEvaluator.Evaluate(Scope, "edge", null, current, 0, 2, rules, Empty());
         var alert = Assert.Single(transitions, item => item.Kind == AlertKind.Threshold);
         Assert.Equal(1, alert.IfIndex);
-        Assert.Contains("Gi0/0", alert.Message);
+        Assert.Contains("uplink", alert.Message);
+        Assert.DoesNotContain("access", alert.Message);
     }
 
     [Fact]

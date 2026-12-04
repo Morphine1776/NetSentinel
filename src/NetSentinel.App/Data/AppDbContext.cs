@@ -193,6 +193,7 @@ public static class SchemaUpgrader
         {
             await AddColumn(connection, interfaceColumns, "Monitored", "ALTER TABLE InterfaceStates ADD COLUMN Monitored INTEGER NOT NULL DEFAULT 1", cancellationToken);
             await AddColumn(connection, interfaceColumns, "MonitorOverride", "ALTER TABLE InterfaceStates ADD COLUMN MonitorOverride INTEGER NULL", cancellationToken);
+            await AddColumn(connection, interfaceColumns, "IfAlias", "ALTER TABLE InterfaceStates ADD COLUMN IfAlias TEXT NOT NULL DEFAULT ''", cancellationToken);
         }
 
         foreach (var sql in new[]

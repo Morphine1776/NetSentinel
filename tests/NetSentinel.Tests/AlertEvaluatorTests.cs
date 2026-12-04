@@ -189,7 +189,8 @@ public class AlertEvaluatorTests
         var transitions = AlertEvaluator.Evaluate(Scope, "edge", null, current, 0, 2, rules, Empty());
         var alert = Assert.Single(transitions, item => item.Kind == AlertKind.Threshold);
         Assert.Equal(1, alert.IfIndex);
-        Assert.Contains("Gi0/0", alert.Message);
+        Assert.Contains("uplink", alert.Message);
+        Assert.DoesNotContain("access", alert.Message);
     }
 
     [Fact]

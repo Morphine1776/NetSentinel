@@ -379,19 +379,7 @@ internal static class InterfaceTrapAlerts
     };
 
     private static string InterfaceLabel(InterfaceState state)
-    {
-        if (!string.IsNullOrWhiteSpace(state.IfName))
-        {
-            return state.IfName;
-        }
-
-        if (!string.IsNullOrWhiteSpace(state.IfDescr))
-        {
-            return state.IfDescr;
-        }
-
-        return $"if{state.IfIndex}";
-    }
+        => InterfaceLabels.Format(state.IfName, state.IfDescr, state.IfAlias, state.IfIndex);
 
     private static bool HostMatches(string host, System.Net.IPAddress address)
         => System.Net.IPAddress.TryParse(host, out var parsed) && parsed.Equals(address);

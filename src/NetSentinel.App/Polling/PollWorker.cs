@@ -222,7 +222,8 @@ public sealed class PollWorker : BackgroundService
                         outBps,
                         inUtil,
                         outUtil,
-                        monitored));
+                        monitored,
+                        reading.IfAlias));
                 }
 
                 foreach (var state in states.Where(item => !seen.Contains(item.IfIndex)))
@@ -507,7 +508,8 @@ public sealed class PollWorker : BackgroundService
         state.OutBps,
         state.InUtil,
         state.OutUtil,
-        state.Monitored);
+        state.Monitored,
+        state.IfAlias);
 
     private static async Task SaveAsync(AppDbContext db, CancellationToken cancellationToken)
     {

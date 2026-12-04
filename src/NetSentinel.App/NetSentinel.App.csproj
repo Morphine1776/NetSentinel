@@ -10,6 +10,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\NetSentinel.Core\NetSentinel.Core.csproj" />
+    <InternalsVisibleTo Include="NetSentinel.Tests" />
   </ItemGroup>
 
   <ItemGroup>

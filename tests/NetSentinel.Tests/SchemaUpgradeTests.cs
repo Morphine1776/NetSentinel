@@ -41,6 +41,7 @@ public class SchemaUpgradeTests
             Assert.Contains("AlertOnReboot", await Columns(connection, "MonitorPolicies"));
             Assert.Contains("Monitored", interfaceColumns);
             Assert.Contains("MonitorOverride", interfaceColumns);
+            Assert.Contains("IfAlias", interfaceColumns);
 
             await using var command = connection.CreateCommand();
             command.CommandText = "SELECT Monitored, MonitorOverride FROM InterfaceStates WHERE IfIndex = 7";

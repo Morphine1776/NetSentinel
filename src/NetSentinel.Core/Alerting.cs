@@ -53,7 +53,26 @@ public sealed record InterfaceSnapshot(
     double? OutBps,
     double? InUtil,
     double? OutUtil,
-    bool Monitored = true);
+    bool Monitored = true,
+    string? Alias = null);
+
+public static class InterfaceLabels
+{
+    public static string Format(string? name, string? descr, string? alias, int ifIndex)
+    {
+        var shortName = Text(name) ?? Text(descr) ?? $"if{ifIndex}";
+        var note = Text(alias);
+        if (note is null || string.Equals(note, shortName, StringComparison.OrdinalIgnoreCase))
+        {
+            return shortName;
+        }
+
+        return $"{shortName} \"{note}\"";
+    }
+
+    private static string? Text(string? value)
+        => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+}
 
 public sealed record CustomSnapshot(
     int CustomOidId,
@@ -216,11 +235,15 @@ public static class AlertEvaluator
                     continue;
                 }
 
+                var known = previous?.Interfaces.FirstOrDefault(item => item.IfIndex == index);
+                var gone = known is null
+                    ? index.ToString(CultureInfo.InvariantCulture)
+                    : InterfaceLabels.Format(known.Name, known.Descr, known.Alias, index);
                 transitions.Add(Resolve(
                     key,
                     AlertKind.InterfaceDown,
                     AlertSeverity.Warning,
-                    $"Interface {index} on {deviceName} disappeared from the interface table.",
+                    $"Interface {gone} on {deviceName} disappeared from the interface table.",
                     index,
                     null));
             }
@@ -450,14 +473,7 @@ public static class AlertEvaluator
     }
 
     private static string Label(InterfaceSnapshot iface)
-    {
-        if (!string.IsNullOrWhiteSpace(iface.Name) && !string.Equals(iface.Name, iface.Descr, StringComparison.Ordinal))
-        {
-            return $"{iface.Descr} ({iface.Name})";
-        }
-
-        return string.IsNullOrWhiteSpace(iface.Descr) ? $"if{iface.IfIndex}" : iface.Descr;
-    }
+        => InterfaceLabels.Format(iface.Name, iface.Descr, iface.Alias, iface.IfIndex);
 
     private static string MetricLabel(string metric) => metric switch
     {

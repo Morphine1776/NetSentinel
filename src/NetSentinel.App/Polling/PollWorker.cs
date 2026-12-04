@@ -128,7 +128,6 @@ public sealed class PollWorker : BackgroundService
             var uptimeReset = UptimeWatch.SameClock(device.LastUptimeSource, result.UptimeSource)
                 && CounterMath.IsUptimeReset(device.LastSysUpTimeTicks, result.SysUpTimeTicks, device.LastUptimeSource);
             var countersReset = result.SnmpOk && RebootEvidence.CountersShowRestart(CounterPairs(states, result.Interfaces));
-            var previousUptime = device.LastSysUpTimeTicks;
             var uptime = result.SnmpOk
                 ? UptimeWatch.Observe(device.LastSysUpTimeTicks, device.LastUptimeSource, device.UptimePendingTicks, result.SysUpTimeTicks, result.UptimeSource)
                 : new UptimeDecision(device.LastSysUpTimeTicks, device.LastUptimeSource, device.UptimePendingTicks, false);
@@ -322,23 +321,41 @@ public sealed class PollWorker : BackgroundService
                 .ToListAsync(cancellationToken))
                 .Where(rule => RuleService.Applies(rule.DeviceId, rule.LocationKey, device.Id, locationKey))
                 .ToList();
-            var openKeys = await db.Alerts.AsNoTracking()
+            var openAlerts = await db.Alerts.AsNoTracking()
                 .Where(alert => alert.DeviceId == device.Id && alert.State != AlertState.Resolved)
-                .Select(alert => alert.DedupKey)
+                .Select(alert => new { alert.DedupKey, alert.Kind, alert.Severity })
                 .ToListAsync(cancellationToken);
+            var openKeys = openAlerts.Select(alert => alert.DedupKey).ToHashSet(StringComparer.Ordinal);
+            var scopeKey = $"device:{device.Id}";
 
             var transitions = AlertEvaluator.Evaluate(
-                $"device:{device.Id}",
+                scopeKey,
                 device.Name,
                 previous,
-                new PollSnapshot(result.SnmpOk, result.PingOk, result.ResponseTimeMs, SnapshotUptime(result.SnmpOk, reboot, previousUptime, uptime), currentInterfaces, customs),
+                new PollSnapshot(result.SnmpOk, result.PingOk, result.ResponseTimeMs, result.SnmpOk ? uptime.StoredTicks : null, currentInterfaces, customs),
                 device.ConsecutiveFailures,
                 Math.Max(1, settings.FailureThreshold),
                 rules.Select(rule => new AlertRuleModel(rule.Id, rule.Name, rule.Metric, rule.InterfaceFilter, rule.Operator, rule.Threshold, rule.Severity)).ToList(),
-                openKeys.ToHashSet(StringComparer.Ordinal));
+                openKeys);
             if (haAlert is not null)
             {
                 transitions.Add(haAlert);
+            }
+
+            if (effective.AlertOnReboot.Value)
+            {
+                var rebootAlert = RebootTransition(scopeKey, device.Name, reboot, uptime.StoredTicks);
+                if (rebootAlert is not null && !openKeys.Contains(rebootAlert.DedupKey))
+                {
+                    transitions.Add(rebootAlert);
+                }
+            }
+            else
+            {
+                foreach (var alert in openAlerts.Where(item => item.Kind == AlertKind.DeviceReboot))
+                {
+                    transitions.Add(ResolveRebootAlert(device.Name, alert.DedupKey, alert.Severity));
+                }
             }
 
             var now = DateTime.UtcNow;
@@ -392,15 +409,32 @@ public sealed class PollWorker : BackgroundService
         }
     }
 
-    private static long? SnapshotUptime(bool snmpOk, bool reboot, long? previousUptime, UptimeDecision uptime)
+    public static AlertTransition? RebootTransition(string scope, string deviceName, bool shouldOpen, long? ticks)
     {
-        if (!snmpOk)
+        if (!shouldOpen || ticks is not long confirmed)
         {
             return null;
         }
 
-        return reboot ? uptime.StoredTicks : uptime.Alert ? previousUptime : uptime.StoredTicks;
+        return new AlertTransition(
+            AlertTransitionType.Open,
+            $"{scope}:reboot:{confirmed.ToString(System.Globalization.CultureInfo.InvariantCulture)}",
+            AlertKind.DeviceReboot,
+            AlertSeverity.Warning,
+            $"Device {deviceName} rebooted (uptime decreased).",
+            null,
+            null);
     }
+
+    public static AlertTransition ResolveRebootAlert(string deviceName, string dedupKey, AlertSeverity severity)
+        => new(
+            AlertTransitionType.Resolve,
+            dedupKey,
+            AlertKind.DeviceReboot,
+            severity,
+            $"Reboot alerts are off for {deviceName}.",
+            null,
+            null);
 
     private static List<CounterSample> CounterPairs(IReadOnlyList<InterfaceState> states, IReadOnlyList<InterfaceReading> readings)
     {

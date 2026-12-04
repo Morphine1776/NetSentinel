@@ -159,19 +159,6 @@ public static class AlertEvaluator
                 null));
         }
 
-        if (current.SnmpOk
-            && previous?.SnmpOk == true
-            && CounterMath.IsUptimeReset(previous.SysUpTimeTicks, current.SysUpTimeTicks))
-        {
-            transitions.Add(Open(
-                $"{scope}:reboot:{current.SysUpTimeTicks}",
-                AlertKind.DeviceReboot,
-                AlertSeverity.Warning,
-                $"Device {deviceName} rebooted (uptime decreased).",
-                null,
-                null));
-        }
-
         if (current.SnmpOk)
         {
             var seen = new HashSet<int>();

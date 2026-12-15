@@ -57,6 +57,9 @@ public sealed class PollResult
     public string? UptimeSource { get; set; }
     public DateTime SampledAt { get; set; } = DateTime.UtcNow;
     public List<InterfaceReading> Interfaces { get; set; } = new();
+    public bool InterfaceWalkFailed { get; set; }
+    public string? InterfaceWalkError { get; set; }
+    public bool InterfaceExtensionsWalked { get; set; }
     public List<CustomOidReading> CustomOids { get; set; } = new();
     public List<NeighborObservation> Neighbors { get; set; } = new();
     public string? HaState { get; set; }

@@ -150,84 +150,157 @@ public sealed class PollWorker : BackgroundService
             var monitorRules = effective.InterfaceRules();
             if (result.SnmpOk)
             {
-                var seen = new HashSet<int>();
-                foreach (var reading in result.Interfaces)
+                var plan = InterfaceWalk.Plan(
+                    states.Select(state => new InterfaceSlot(state.IfIndex, state.Present, state.AbsentPolls)).ToList(),
+                    result.Interfaces.Select(reading => reading.IfIndex).ToList(),
+                    result.InterfaceWalkFailed,
+                    result.InterfaceWalkError);
+                if (!plan.Accept)
                 {
-                    seen.Add(reading.IfIndex);
-                    var state = states.FirstOrDefault(item => item.IfIndex == reading.IfIndex);
-                    double? inBps = null;
-                    double? outBps = null;
-                    double? inUtil = null;
-                    double? outUtil = null;
-                    if (state is { Present: true } && state.CounterBits == reading.CounterBits)
+                    _logger.LogWarning(
+                        "Interface table for {Name} ({Host}) kept: {Reason}",
+                        device.Name,
+                        device.Host,
+                        plan.Reason);
+                    device.LastInterfaceError = plan.Reason;
+                    device.InterfaceWalkMisses++;
+                    IReadOnlyList<OperProbe> probes = Array.Empty<OperProbe>();
+                    try
                     {
-                        var elapsed = (result.SampledAt - state.UpdatedAt).TotalSeconds;
-                        inBps = CounterMath.BitsPerSecond(CounterStorage.Unpack(state.InOctets), reading.InOctets, reading.CounterBits, elapsed, uptimeReset);
-                        outBps = CounterMath.BitsPerSecond(CounterStorage.Unpack(state.OutOctets), reading.OutOctets, reading.CounterBits, elapsed, uptimeReset);
-                        inUtil = CounterMath.UtilizationPercent(inBps, reading.SpeedBps);
-                        outUtil = CounterMath.UtilizationPercent(outBps, reading.SpeedBps);
+                        probes = _poller.ReadOperStatus(
+                            target,
+                            states.Where(state => state.Present && state.Monitored).Select(state => state.IfIndex).ToList());
+                    }
+                    catch (Exception ex) when (ex is not OperationCanceledException)
+                    {
+                        _logger.LogWarning(ex, "Interface status probe failed for {Name}", device.Name);
                     }
 
-                    if (state is null)
-                    {
-                        state = new InterfaceState { DeviceId = id, IfIndex = reading.IfIndex };
-                        db.InterfaceStates.Add(state);
-                        states.Add(state);
-                    }
-
-                    state.IfDescr = reading.IfDescr;
-                    state.IfName = reading.IfName;
-                    state.IfAlias = reading.IfAlias;
-                    state.AdminStatus = reading.AdminStatus;
-                    state.OperStatus = reading.OperStatus;
-                    state.SpeedBps = CounterStorage.Pack(reading.SpeedBps);
-                    state.InOctets = CounterStorage.Pack(reading.InOctets);
-                    state.OutOctets = CounterStorage.Pack(reading.OutOctets);
-                    state.CounterBits = reading.CounterBits;
-                    state.InBps = inBps;
-                    state.OutBps = outBps;
-                    state.InUtil = inUtil;
-                    state.OutUtil = outUtil;
-                    state.Present = true;
-                    state.UpdatedAt = result.SampledAt;
-                    var monitored = InterfaceMonitor.Evaluate(
-                        new InterfaceIdentity(reading.IfName, reading.IfDescr, reading.IfAlias, reading.AdminStatus, reading.OperStatus),
-                        monitorRules,
-                        state.MonitorOverride);
-                    state.Monitored = monitored;
-
-                    if (monitored)
-                    {
-                        db.InterfaceSamples.Add(new InterfaceSample
-                        {
-                            DeviceId = id,
-                            IfIndex = reading.IfIndex,
-                            Timestamp = result.SampledAt,
-                            OperStatus = reading.OperStatus,
-                            InBps = inBps,
-                            OutBps = outBps,
-                            InUtil = inUtil,
-                            OutUtil = outUtil
-                        });
-                    }
-
-                    currentInterfaces.Add(new InterfaceSnapshot(
-                        reading.IfIndex,
-                        reading.IfDescr,
-                        reading.IfName,
-                        reading.AdminStatus,
-                        reading.OperStatus,
-                        inBps,
-                        outBps,
-                        inUtil,
-                        outUtil,
-                        monitored,
-                        reading.IfAlias));
+                    ApplyOperProbes(states, probes);
+                    currentInterfaces.AddRange(states.Where(state => state.Present).Select(ToSnapshot));
                 }
-
-                foreach (var state in states.Where(item => !seen.Contains(item.IfIndex)))
+                else
                 {
-                    state.Present = false;
+                    device.LastInterfaceError = null;
+                    device.InterfaceWalkMisses = 0;
+                    var presence = plan.Rows.ToDictionary(row => row.IfIndex);
+                    var seen = new HashSet<int>();
+                    foreach (var reading in result.Interfaces)
+                    {
+                        seen.Add(reading.IfIndex);
+                        var state = states.FirstOrDefault(item => item.IfIndex == reading.IfIndex);
+                        var keepCounters = state is { Present: true, CounterBits: 64 } && !result.InterfaceExtensionsWalked;
+                        double? inBps = null;
+                        double? outBps = null;
+                        double? inUtil = null;
+                        double? outUtil = null;
+                        if (keepCounters)
+                        {
+                            inBps = state!.InBps;
+                            outBps = state.OutBps;
+                            inUtil = state.InUtil;
+                            outUtil = state.OutUtil;
+                        }
+                        else if (state is { Present: true } && state.CounterBits == reading.CounterBits)
+                        {
+                            var elapsed = (result.SampledAt - state.UpdatedAt).TotalSeconds;
+                            inBps = CounterMath.BitsPerSecond(CounterStorage.Unpack(state.InOctets), reading.InOctets, reading.CounterBits, elapsed, uptimeReset);
+                            outBps = CounterMath.BitsPerSecond(CounterStorage.Unpack(state.OutOctets), reading.OutOctets, reading.CounterBits, elapsed, uptimeReset);
+                            inUtil = CounterMath.UtilizationPercent(inBps, reading.SpeedBps);
+                            outUtil = CounterMath.UtilizationPercent(outBps, reading.SpeedBps);
+                        }
+
+                        if (state is null)
+                        {
+                            state = new InterfaceState { DeviceId = id, IfIndex = reading.IfIndex };
+                            db.InterfaceStates.Add(state);
+                            states.Add(state);
+                        }
+
+                        state.IfDescr = reading.IfDescr;
+                        if (result.InterfaceExtensionsWalked || !string.IsNullOrWhiteSpace(reading.IfName))
+                        {
+                            state.IfName = reading.IfName;
+                        }
+
+                        if (result.InterfaceExtensionsWalked || !string.IsNullOrWhiteSpace(reading.IfAlias))
+                        {
+                            state.IfAlias = reading.IfAlias;
+                        }
+
+                        state.AdminStatus = reading.AdminStatus;
+                        state.OperStatus = reading.OperStatus;
+                        if (result.InterfaceExtensionsWalked || state.SpeedBps == 0)
+                        {
+                            state.SpeedBps = CounterStorage.Pack(reading.SpeedBps);
+                        }
+
+                        if (!keepCounters)
+                        {
+                            state.InOctets = CounterStorage.Pack(reading.InOctets);
+                            state.OutOctets = CounterStorage.Pack(reading.OutOctets);
+                            state.CounterBits = reading.CounterBits;
+                            state.UpdatedAt = result.SampledAt;
+                        }
+
+                        state.InBps = inBps;
+                        state.OutBps = outBps;
+                        state.InUtil = inUtil;
+                        state.OutUtil = outUtil;
+                        var slot = presence[reading.IfIndex];
+                        state.Present = slot.Present;
+                        state.AbsentPolls = slot.Misses;
+                        var name = string.IsNullOrWhiteSpace(state.IfName) ? reading.IfName : state.IfName;
+                        var alias = string.IsNullOrWhiteSpace(state.IfAlias) ? reading.IfAlias : state.IfAlias;
+                        var monitored = InterfaceMonitor.Evaluate(
+                            new InterfaceIdentity(name, state.IfDescr, alias, state.AdminStatus, state.OperStatus),
+                            monitorRules,
+                            state.MonitorOverride);
+                        state.Monitored = monitored;
+
+                        if (monitored)
+                        {
+                            db.InterfaceSamples.Add(new InterfaceSample
+                            {
+                                DeviceId = id,
+                                IfIndex = reading.IfIndex,
+                                Timestamp = result.SampledAt,
+                                OperStatus = reading.OperStatus,
+                                InBps = inBps,
+                                OutBps = outBps,
+                                InUtil = inUtil,
+                                OutUtil = outUtil
+                            });
+                        }
+
+                        currentInterfaces.Add(new InterfaceSnapshot(
+                            reading.IfIndex,
+                            state.IfDescr,
+                            state.IfName,
+                            state.AdminStatus,
+                            state.OperStatus,
+                            inBps,
+                            outBps,
+                            inUtil,
+                            outUtil,
+                            monitored,
+                            state.IfAlias));
+                    }
+
+                    foreach (var state in states)
+                    {
+                        if (seen.Contains(state.IfIndex) || !presence.TryGetValue(state.IfIndex, out var slot))
+                        {
+                            continue;
+                        }
+
+                        state.Present = slot.Present;
+                        state.AbsentPolls = slot.Misses;
+                        if (state.Present)
+                        {
+                            currentInterfaces.Add(ToSnapshot(state));
+                        }
+                    }
                 }
 
                 await ReplaceDiscoveredLinksAsync(db, device.Id, result.Neighbors, states, cancellationToken);
@@ -342,6 +415,19 @@ public sealed class PollWorker : BackgroundService
                 transitions.Add(haAlert);
             }
 
+            var staleKey = scopeKey + ":interfaces:stale";
+            if (result.SnmpOk && InterfaceWalk.ShouldWarn(device.InterfaceWalkMisses))
+            {
+                if (!openKeys.Contains(staleKey))
+                {
+                    transitions.Add(InterfaceDataTransition(scopeKey, device.Name, open: true));
+                }
+            }
+            else if (result.SnmpOk && device.InterfaceWalkMisses == 0 && openKeys.Contains(staleKey))
+            {
+                transitions.Add(InterfaceDataTransition(scopeKey, device.Name, open: false));
+            }
+
             if (effective.AlertOnReboot.Value)
             {
                 var rebootAlert = RebootTransition(scopeKey, device.Name, reboot, uptime.StoredTicks);
@@ -408,6 +494,36 @@ public sealed class PollWorker : BackgroundService
             _logger.LogError(ex, "Poll failed for device {Id}", id);
         }
     }
+
+    private static void ApplyOperProbes(IReadOnlyList<InterfaceState> states, IReadOnlyList<OperProbe> probes)
+    {
+        foreach (var probe in probes)
+        {
+            var state = states.FirstOrDefault(item => item.IfIndex == probe.IfIndex && item.Present);
+            if (state is null)
+            {
+                continue;
+            }
+
+            var updated = InterfaceWalk.WithProbe(
+                new InterfaceSnapshot(state.IfIndex, state.IfDescr, state.IfName, state.AdminStatus, state.OperStatus, state.InBps, state.OutBps, state.InUtil, state.OutUtil, state.Monitored, state.IfAlias),
+                probe);
+            state.AdminStatus = updated.AdminStatus;
+            state.OperStatus = updated.OperStatus;
+        }
+    }
+
+    public static AlertTransition InterfaceDataTransition(string scope, string deviceName, bool open)
+        => new(
+            open ? AlertTransitionType.Open : AlertTransitionType.Resolve,
+            scope + ":interfaces:stale",
+            AlertKind.InterfaceStale,
+            AlertSeverity.Warning,
+            open
+                ? $"Interface data unavailable for {deviceName}."
+                : $"Interface data for {deviceName} is available again.",
+            null,
+            null);
 
     public static AlertTransition? RebootTransition(string scope, string deviceName, bool shouldOpen, long? ticks)
     {

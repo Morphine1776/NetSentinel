@@ -34,6 +34,8 @@ public sealed class Device
     public long? UptimePendingTicks { get; set; }
     public DateTime? LastPollAt { get; set; }
     public string? LastError { get; set; }
+    public string? LastInterfaceError { get; set; }
+    public int InterfaceWalkMisses { get; set; }
     public int ConsecutiveFailures { get; set; }
     public string GroupName { get; set; } = "";
     public string Location { get; set; } = "";
@@ -118,6 +120,7 @@ public sealed class InterfaceState
     public double? InUtil { get; set; }
     public double? OutUtil { get; set; }
     public bool Present { get; set; } = true;
+    public int AbsentPolls { get; set; }
     public bool Monitored { get; set; } = true;
     public bool? MonitorOverride { get; set; }
     public DateTime UpdatedAt { get; set; }

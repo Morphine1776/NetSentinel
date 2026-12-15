@@ -21,6 +21,10 @@ public sealed class DevicePoller
     public const string IfXTable = "1.3.6.1.2.1.31.1.1";
     public const string IfEntry = "1.3.6.1.2.1.2.2.1";
     public const string IfXEntry = "1.3.6.1.2.1.31.1.1.1";
+    public const int InterfaceBulkRepetitions = 25;
+
+    private static readonly int[] InterfaceColumns = { 2, 5, 7, 8, 10, 16 };
+    private static readonly int[] InterfaceExtensionColumns = { 1, 6, 10, 15, 18 };
     public const string LldpRemTable = "1.0.8802.1.1.2.1.4.1";
     public const string LldpLocPortTable = "1.0.8802.1.1.2.1.3.7";
     public const string CdpCacheTable = "1.3.6.1.4.1.9.9.23.1.2.1";
@@ -138,31 +142,7 @@ public sealed class DevicePoller
                 result.HaProbeFailed = true;
             }
 
-            List<Variable> ifTable;
-            List<Variable> ifX = new();
-            try
-            {
-                ifTable = Walk(target, endpoint, timeout, IfTable, ref report, privacy);
-            }
-            catch (Exception ex)
-            {
-                _logger.LogDebug(ex, "Interface table walk failed for {Host}", target.Host);
-                ifTable = new List<Variable>();
-            }
-
-            if (target.Version != SnmpVersion.V1)
-            {
-                try
-                {
-                    ifX = Walk(target, endpoint, timeout, IfXTable, ref report, privacy);
-                }
-                catch (Exception ex)
-                {
-                    _logger.LogDebug(ex, "ifXTable walk failed for {Host}", target.Host);
-                }
-            }
-
-            result.Interfaces = BuildInterfaces(ifTable, ifX);
+            ReadInterfaces(target, endpoint, timeout, result, ref report, privacy);
             result.SampledAt = DateTime.UtcNow;
             result.CustomOids = ReadCustom(target, endpoint, timeout, ref report, privacy);
             result.Neighbors = ReadNeighbors(target, endpoint, timeout, ref report, privacy);
@@ -441,6 +421,242 @@ public sealed class DevicePoller
         return SnmpValues.Format(variable.Data);
     }
 
+    private void ReadInterfaces(
+        DevicePollTarget target,
+        IPEndPoint endpoint,
+        int timeout,
+        PollResult result,
+        ref ISnmpMessage? report,
+        IPrivacyProvider? privacy)
+    {
+        try
+        {
+            var table = target.Version == SnmpVersion.V1
+                ? WalkWithRetry(target, endpoint, timeout, IfTable, ref report, privacy)
+                : WalkColumns(target, endpoint, timeout, IfEntry, InterfaceColumns, ref report, privacy);
+            var extensions = new List<Variable>();
+            var extensionsWalked = target.Version == SnmpVersion.V1;
+            if (target.Version != SnmpVersion.V1)
+            {
+                try
+                {
+                    extensions = WalkColumns(target, endpoint, timeout, IfXEntry, InterfaceExtensionColumns, ref report, privacy);
+                    extensionsWalked = true;
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    _logger.LogDebug(ex, "ifX column walk failed for {Host}", target.Host);
+                }
+            }
+
+            result.Interfaces = BuildInterfaces(table, extensionsWalked ? extensions : Array.Empty<Variable>());
+            result.InterfaceExtensionsWalked = extensionsWalked;
+            result.InterfaceWalkFailed = false;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            result.InterfaceWalkFailed = true;
+            result.InterfaceWalkError = Trim(ex.Message, 300);
+            result.Interfaces = new List<InterfaceReading>();
+            _logger.LogDebug(ex, "Interface table walk failed for {Host}", target.Host);
+        }
+    }
+
+    private List<Variable> WalkColumns(
+        DevicePollTarget target,
+        IPEndPoint endpoint,
+        int timeout,
+        string entry,
+        IReadOnlyList<int> columns,
+        ref ISnmpMessage? report,
+        IPrivacyProvider? privacy)
+    {
+        var list = new List<Variable>();
+        foreach (var column in columns)
+        {
+            list.AddRange(WalkColumn(target, endpoint, timeout, entry + "." + column.ToString(System.Globalization.CultureInfo.InvariantCulture), ref report, privacy));
+        }
+
+        return list;
+    }
+
+    private List<Variable> WalkColumn(
+        DevicePollTarget target,
+        IPEndPoint endpoint,
+        int timeout,
+        string root,
+        ref ISnmpMessage? report,
+        IPrivacyProvider? privacy)
+    {
+        var list = new List<Variable>();
+        var cursor = root;
+        var repetitions = InterfaceBulkRepetitions;
+        var previous = "";
+        for (var guard = 0; guard < 8192; guard++)
+        {
+            IList<Variable> page;
+            try
+            {
+                page = BulkWithRetry(target, endpoint, timeout, cursor, repetitions, ref report, privacy);
+            }
+            catch (BulkTooBigException)
+            {
+                if (repetitions <= 5)
+                {
+                    throw new InvalidOperationException($"SNMP error TooBig walking {root}.");
+                }
+
+                repetitions = Math.Max(5, repetitions / 2);
+                continue;
+            }
+
+            if (page.Count == 0)
+            {
+                break;
+            }
+
+            var advanced = false;
+            foreach (var variable in page)
+            {
+                var oid = variable.Id.ToString();
+                if (!SnmpWalkLogic.WithinSubtree(root, oid) || SnmpValues.IsException(variable.Data))
+                {
+                    return list;
+                }
+
+                if (!string.IsNullOrEmpty(previous) && SnmpWalkLogic.Compare(oid, previous) <= 0)
+                {
+                    return list;
+                }
+
+                list.Add(variable);
+                previous = oid;
+                cursor = oid;
+                advanced = true;
+                if (list.Count >= 4096)
+                {
+                    throw new InvalidOperationException($"Interface column {root} exceeded 4096 rows.");
+                }
+            }
+
+            if (!advanced)
+            {
+                break;
+            }
+        }
+
+        return list;
+    }
+
+    private IList<Variable> BulkWithRetry(
+        DevicePollTarget target,
+        IPEndPoint endpoint,
+        int timeout,
+        string oid,
+        int maxRepetitions,
+        ref ISnmpMessage? report,
+        IPrivacyProvider? privacy)
+    {
+        Exception? last = null;
+        for (var attempt = 0; attempt < 2; attempt++)
+        {
+            try
+            {
+                return Bulk(target, endpoint, timeout, oid, maxRepetitions, ref report, privacy);
+            }
+            catch (BulkTooBigException)
+            {
+                throw;
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                last = ex;
+                _logger.LogDebug(ex, "Interface GETBULK {Oid} attempt {Attempt} failed for {Host}", oid, attempt + 1, target.Host);
+            }
+        }
+
+        throw last ?? new System.TimeoutException("Interface GETBULK failed.");
+    }
+
+    private static IList<Variable> Bulk(
+        DevicePollTarget target,
+        IPEndPoint endpoint,
+        int timeout,
+        string oid,
+        int maxRepetitions,
+        ref ISnmpMessage? report,
+        IPrivacyProvider? privacy)
+    {
+        var variables = new List<Variable> { new(new ObjectIdentifier(oid)) };
+        ISnmpMessage reply;
+        if (target.Version == SnmpVersion.V3)
+        {
+            report ??= Discover(endpoint, timeout);
+            privacy ??= SnmpPrivacy.Create(target.V3AuthProtocol, target.V3AuthPassword, target.V3PrivProtocol, target.V3PrivPassword);
+            var request = new GetBulkRequestMessage(
+                VersionCode.V3,
+                Messenger.NextMessageId,
+                Messenger.NextRequestId,
+                new OctetString(target.V3User),
+                new OctetString(target.V3Context ?? ""),
+                0,
+                maxRepetitions,
+                variables,
+                privacy,
+                Messenger.MaxMessageSize,
+                report);
+            reply = request.GetResponse(timeout, endpoint);
+        }
+        else
+        {
+            var request = new GetBulkRequestMessage(
+                Messenger.NextRequestId,
+                VersionCode.V2,
+                new OctetString(target.Community ?? ""),
+                0,
+                maxRepetitions,
+                variables);
+            reply = request.GetResponse(timeout, endpoint);
+        }
+
+        if (reply.Pdu().ErrorStatus.ToErrorCode() == ErrorCode.TooBig)
+        {
+            throw new BulkTooBigException();
+        }
+
+        EnsureOk(reply);
+        return reply.Pdu().Variables;
+    }
+
+    private List<Variable> WalkWithRetry(
+        DevicePollTarget target,
+        IPEndPoint endpoint,
+        int timeout,
+        string root,
+        ref ISnmpMessage? report,
+        IPrivacyProvider? privacy)
+    {
+        Exception? last = null;
+        for (var attempt = 0; attempt < 2; attempt++)
+        {
+            try
+            {
+                return Walk(target, endpoint, timeout, root, ref report, privacy);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                last = ex;
+                _logger.LogDebug(ex, "Interface walk {Oid} attempt {Attempt} failed for {Host}", root, attempt + 1, target.Host);
+            }
+        }
+
+        throw last ?? new System.TimeoutException("Interface walk failed.");
+    }
+
+    private sealed class BulkTooBigException : Exception
+    {
+    }
+
     private static List<InterfaceReading> BuildInterfaces(IEnumerable<Variable> ifTable, IEnumerable<Variable> ifX)
     {
         var rows = new Dictionary<int, MutableInterface>();
@@ -564,6 +780,87 @@ public sealed class DevicePoller
             _logger.LogDebug(ex, "Uptime GET {Host} {Oid} failed", target.Host, oid);
             return null;
         }
+    }
+
+    public IReadOnlyList<OperProbe> ReadOperStatus(DevicePollTarget target, IReadOnlyList<int> ifIndexes)
+    {
+        ArgumentNullException.ThrowIfNull(target);
+        ArgumentNullException.ThrowIfNull(ifIndexes);
+        if (ifIndexes.Count == 0)
+        {
+            return Array.Empty<OperProbe>();
+        }
+
+        var timeout = Math.Clamp(target.TimeoutMs, 200, 30_000);
+        var endpoint = Resolve(target.Host, target.Port);
+        ISnmpMessage? report = null;
+        IPrivacyProvider? privacy = null;
+        if (target.Version == SnmpVersion.V3)
+        {
+            privacy = SnmpPrivacy.Create(target.V3AuthProtocol, target.V3AuthPassword, target.V3PrivProtocol, target.V3PrivPassword);
+            report = Discover(endpoint, timeout);
+        }
+
+        var found = new List<OperProbe>();
+        const int portsPerGet = 20;
+        for (var offset = 0; offset < ifIndexes.Count; offset += portsPerGet)
+        {
+            var slice = ifIndexes.Skip(offset).Take(portsPerGet).ToList();
+            var oids = new List<string>(slice.Count * 2);
+            foreach (var index in slice)
+            {
+                oids.Add(IfEntry + ".7." + index.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                oids.Add(IfEntry + ".8." + index.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            }
+
+            IList<Variable>? reply = null;
+            for (var attempt = 0; attempt < 2 && reply is null; attempt++)
+            {
+                try
+                {
+                    reply = Get(target, endpoint, timeout, oids, ref report, privacy);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    _logger.LogDebug(ex, "Interface status GET attempt {Attempt} failed for {Host}", attempt + 1, target.Host);
+                }
+            }
+
+            if (reply is null)
+            {
+                continue;
+            }
+
+            var admin = new Dictionary<int, int>();
+            var oper = new Dictionary<int, int>();
+            foreach (var variable in reply)
+            {
+                if (!TryColumn(variable.Id.ToString(), IfEntry, out var column, out var index) || SnmpValues.IsException(variable.Data))
+                {
+                    continue;
+                }
+
+                var value = (int)(SnmpValues.AsUnsigned(variable.Data) ?? 0);
+                if (column == 7)
+                {
+                    admin[index] = value;
+                }
+                else if (column == 8)
+                {
+                    oper[index] = value;
+                }
+            }
+
+            foreach (var index in slice)
+            {
+                if (oper.TryGetValue(index, out var operStatus) && operStatus > 0)
+                {
+                    found.Add(new OperProbe(index, admin.GetValueOrDefault(index), operStatus));
+                }
+            }
+        }
+
+        return found;
     }
 
     private static IList<Variable> Get(

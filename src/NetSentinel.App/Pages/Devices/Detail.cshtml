@@ -154,6 +154,10 @@
     <div class="panel-head">
         <h2>Interfaces</h2>
         <p class="hint">@Model.MonitoredCount monitored@(Model.UnmonitoredCount > 0 ? $" · {Model.UnmonitoredCount} unmonitored hidden from history and alerts" : ""). Rates come from counter deltas.</p>
+        @if (!string.IsNullOrWhiteSpace(Model.Device.LastInterfaceError))
+        {
+            <p class="hint">Showing the last complete interface table. @Model.Device.LastInterfaceError</p>
+        }
     </div>
     @if (!string.IsNullOrEmpty(Model.BulkError))
     {

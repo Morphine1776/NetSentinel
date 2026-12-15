@@ -186,6 +186,8 @@ public static class SchemaUpgrader
         await AddColumn(connection, columns, "HaPendingCount", "ALTER TABLE Devices ADD COLUMN HaPendingCount INTEGER NOT NULL DEFAULT 0", cancellationToken);
         await AddColumn(connection, columns, "LastUptimeSource", "ALTER TABLE Devices ADD COLUMN LastUptimeSource TEXT NULL", cancellationToken);
         await AddColumn(connection, columns, "UptimePendingTicks", "ALTER TABLE Devices ADD COLUMN UptimePendingTicks INTEGER NULL", cancellationToken);
+        await AddColumn(connection, columns, "LastInterfaceError", "ALTER TABLE Devices ADD COLUMN LastInterfaceError TEXT NULL", cancellationToken);
+        await AddColumn(connection, columns, "InterfaceWalkMisses", "ALTER TABLE Devices ADD COLUMN InterfaceWalkMisses INTEGER NOT NULL DEFAULT 0", cancellationToken);
         await RelaxPolicyColumnsAsync(connection, cancellationToken);
 
         var interfaceColumns = await ReadColumnNames(connection, "InterfaceStates", cancellationToken);
@@ -194,6 +196,7 @@ public static class SchemaUpgrader
             await AddColumn(connection, interfaceColumns, "Monitored", "ALTER TABLE InterfaceStates ADD COLUMN Monitored INTEGER NOT NULL DEFAULT 1", cancellationToken);
             await AddColumn(connection, interfaceColumns, "MonitorOverride", "ALTER TABLE InterfaceStates ADD COLUMN MonitorOverride INTEGER NULL", cancellationToken);
             await AddColumn(connection, interfaceColumns, "IfAlias", "ALTER TABLE InterfaceStates ADD COLUMN IfAlias TEXT NOT NULL DEFAULT ''", cancellationToken);
+            await AddColumn(connection, interfaceColumns, "AbsentPolls", "ALTER TABLE InterfaceStates ADD COLUMN AbsentPolls INTEGER NOT NULL DEFAULT 0", cancellationToken);
         }
 
         foreach (var sql in new[]

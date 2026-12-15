@@ -72,7 +72,7 @@ The dashboard is cookie-authenticated. Credentials live in `appsettings.json`, n
 | `Snmp:TrapPort` | `1162` | Initial trap port. The settings page can change it later; the value is stored in SQLite and applied on startup and on save. |
 | `Snmp:TimeoutMs` | `2000` | Per-request SNMP timeout. |
 | `Snmp:Retries` | `1` | Extra attempts after a timeout. |
-| `Snmp:MaxConcurrentPolls` | `8` | Parallel polls. |
+| `Snmp:MaxConcurrentPolls` | `8` | How many polls run at once. A slow device occupies one slot; the rest keep starting. |
 | `Snmp:FailureThreshold` | `2` | Seed value for how many failed polls open a device-down alert. |
 | `Retention:Days` | `30` | Seed value for how long samples are kept. |
 | `Retention:CleanupIntervalMinutes` | `60` | How often the cleanup job runs. |
@@ -81,7 +81,7 @@ The settings page is the place to change retention, the failure threshold, the t
 
 HA poll lines are written at Debug. To see them, set `"NetSentinel.Snmp.DevicePoller": "Debug"` under `Logging:LogLevel` in `appsettings.json`.
 
-SNMP and interface-monitoring settings are a policy with three layers: Global, then Location, then Device. Each layer stores only the fields it overrides. A null field inherits. The most specific explicit value wins. A manual per-interface checkbox still wins over every layer. The poller reads the resolved values on each cycle, so a saved policy applies on the next poll without a service restart.
+SNMP and interface-monitoring settings are a policy with three layers: Global, then Location, then Device. Each layer stores only the fields it overrides. A null field inherits. The most specific explicit value wins. A manual per-interface checkbox still wins over every layer. The poller reads the resolved values on each cycle, so a saved policy applies on the next poll without a service restart. On startup, and when a device is added or its interval changes, the first poll is placed at a random offset inside that interval. Later polls keep that offset, skipping any slots missed while a poll was running, with up to about 5 percent of jitter. Devices do not line up and poll together.
 
 Global is seeded from the built-in defaults (v2c, community `public`, port 161, 60 second poll) and from `Snmp:TimeoutMs` and `Snmp:Retries` in `appsettings.json`. A location row is created the first time a device uses that location. The key is the location text trimmed and compared without case, the same key the device page groups on. Existing device rows are kept as device overrides, so an upgrade does not change how those devices are polled.
 

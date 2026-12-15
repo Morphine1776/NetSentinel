@@ -148,6 +148,7 @@ public sealed class ImportService
         device.Host = row.Host.Trim();
         device.Port = BlankInt(row.Port);
         device.Version = string.IsNullOrWhiteSpace(row.Version) ? null : CsvDevices.TryParseVersion(row.Version, out var version) ? version : device.Version;
+        var previousInterval = device.PollIntervalSeconds;
         device.PollIntervalSeconds = BlankInt(row.PollInterval);
         device.TimeoutMs = OptionalInt(row.TimeoutMs, device.TimeoutMs);
         device.Retries = OptionalInt(row.Retries, device.Retries);
@@ -157,7 +158,11 @@ public sealed class ImportService
         ApplyInterfacePolicy(device, row);
         device.Enabled = true;
         device.UpdatedAt = DateTime.UtcNow;
-        device.NextPollAt = DateTime.UtcNow;
+        if (device.Id == 0 || device.PollIntervalSeconds != previousInterval)
+        {
+            device.NextPollAt = null;
+            device.ScheduledIntervalSeconds = null;
+        }
         device.Community = string.IsNullOrWhiteSpace(row.Community) ? null : row.Community.Trim();
         device.V3User = string.IsNullOrWhiteSpace(row.V3User) ? null : row.V3User.Trim();
         device.V3AuthProtocol = string.IsNullOrWhiteSpace(row.V3AuthProtocol) ? null : row.V3AuthProtocol.Trim();

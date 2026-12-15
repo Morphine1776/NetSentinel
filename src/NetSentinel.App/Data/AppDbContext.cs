@@ -188,6 +188,7 @@ public static class SchemaUpgrader
         await AddColumn(connection, columns, "UptimePendingTicks", "ALTER TABLE Devices ADD COLUMN UptimePendingTicks INTEGER NULL", cancellationToken);
         await AddColumn(connection, columns, "LastInterfaceError", "ALTER TABLE Devices ADD COLUMN LastInterfaceError TEXT NULL", cancellationToken);
         await AddColumn(connection, columns, "InterfaceWalkMisses", "ALTER TABLE Devices ADD COLUMN InterfaceWalkMisses INTEGER NOT NULL DEFAULT 0", cancellationToken);
+        await AddColumn(connection, columns, "ScheduledIntervalSeconds", "ALTER TABLE Devices ADD COLUMN ScheduledIntervalSeconds INTEGER NULL", cancellationToken);
         await RelaxPolicyColumnsAsync(connection, cancellationToken);
 
         var interfaceColumns = await ReadColumnNames(connection, "InterfaceStates", cancellationToken);

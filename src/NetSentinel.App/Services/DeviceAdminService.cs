@@ -278,6 +278,7 @@ public sealed class DeviceAdminService
         }
 
         var now = DateTime.UtcNow;
+        var previousInterval = existing?.PollIntervalSeconds;
         var device = existing ?? new Device { CreatedAt = now };
         device.Name = input.Name;
         device.Host = input.Host;
@@ -303,8 +304,13 @@ public sealed class DeviceAdminService
         device.Location = (input.Location ?? "").Trim();
         device.Tags = CsvDevices.NormalizeTags(input.Tags ?? "");
         device.ParentDeviceId = input.ParentDeviceId;
+        var intervalChanged = existing is not null && device.PollIntervalSeconds != previousInterval;
         device.UpdatedAt = now;
-        device.NextPollAt = now;
+        if (existing is null || intervalChanged)
+        {
+            device.NextPollAt = null;
+            device.ScheduledIntervalSeconds = null;
+        }
 
         if (existing is null)
         {

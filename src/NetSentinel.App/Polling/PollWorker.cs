@@ -28,49 +28,139 @@ public sealed class PollWorker : BackgroundService
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        await Task.Delay(TimeSpan.FromSeconds(1), stoppingToken);
-        var gate = new SemaphoreSlim(Math.Max(1, _options.Value.MaxConcurrentPolls));
+        try
+        {
+            await Task.Delay(TimeSpan.FromSeconds(1), stoppingToken);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+
+        try
+        {
+            await SpreadAsync(everyone: true, stoppingToken);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Could not spread poll times");
+        }
+
+        var limit = Math.Max(1, _options.Value.MaxConcurrentPolls);
+        var dispatcher = new PollDispatcher(limit);
+        var running = new Dictionary<int, Task>();
         while (!stoppingToken.IsCancellationRequested)
         {
-            List<int> due = new();
             try
             {
-                using var scope = _scopes.CreateScope();
-                var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-                var now = DateTime.UtcNow;
-                due = await db.Devices.AsNoTracking()
-                    .Where(device => device.Enabled && (device.NextPollAt == null || device.NextPollAt <= now))
-                    .Select(device => device.Id)
-                    .ToListAsync(stoppingToken);
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                _logger.LogError(ex, "Could not list devices due for polling");
-            }
-
-            var polls = due.Select(async id =>
-            {
-                await gate.WaitAsync(stoppingToken);
-                try
+                await CollectFinishedAsync(running, dispatcher);
+                await SpreadAsync(everyone: false, stoppingToken);
+                var slots = limit - dispatcher.InFlight;
+                if (slots > 0)
                 {
-                    await PollDeviceAsync(id, stoppingToken);
+                    var due = await DueIdsAsync(slots, running.Keys, stoppingToken);
+                    foreach (var id in dispatcher.Start(due))
+                    {
+                        running[id] = PollDeviceAsync(id, stoppingToken);
+                    }
                 }
-                finally
-                {
-                    gate.Release();
-                }
-            }).ToList();
-
-            try
-            {
-                await Task.WhenAll(polls);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
                 break;
             }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Poll scheduler failed");
+            }
 
-            await Task.Delay(TimeSpan.FromSeconds(1), stoppingToken);
+            try
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(250), stoppingToken);
+            }
+            catch (OperationCanceledException)
+            {
+                break;
+            }
+        }
+
+        try
+        {
+            await Task.WhenAll(running.Values);
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or AggregateException)
+        {
+        }
+    }
+
+    private async Task CollectFinishedAsync(Dictionary<int, Task> running, PollDispatcher dispatcher)
+    {
+        var finished = running.Where(item => item.Value.IsCompleted).Select(item => item.Key).ToList();
+        foreach (var id in finished)
+        {
+            var task = running[id];
+            running.Remove(id);
+            dispatcher.Finish(id);
+            try
+            {
+                await task;
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                _logger.LogError(ex, "Poll failed for device {Id}", id);
+            }
+        }
+    }
+
+    private async Task<List<int>> DueIdsAsync(int slots, IEnumerable<int> inFlight, CancellationToken cancellationToken)
+    {
+        using var scope = _scopes.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var now = DateTime.UtcNow;
+        var busy = inFlight.ToList();
+        var query = db.Devices.AsNoTracking()
+            .Where(device => device.Enabled && device.NextPollAt != null && device.NextPollAt <= now);
+        if (busy.Count > 0)
+        {
+            query = query.Where(device => !busy.Contains(device.Id));
+        }
+
+        return await query
+            .OrderBy(device => device.NextPollAt)
+            .ThenBy(device => device.Id)
+            .Select(device => device.Id)
+            .Take(slots)
+            .ToListAsync(cancellationToken);
+    }
+
+    private async Task SpreadAsync(bool everyone, CancellationToken cancellationToken)
+    {
+        using var scope = _scopes.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var catalog = await PolicyStore.LoadAsync(db, cancellationToken);
+        var devices = await db.Devices.Where(device => device.Enabled).ToListAsync(cancellationToken);
+        var now = DateTime.UtcNow;
+        var changed = false;
+        foreach (var device in devices)
+        {
+            var interval = PollSchedule.NormalizeInterval(catalog.Resolve(device).PollIntervalSeconds.Value);
+            if (!everyone && !PollSchedule.NeedsSpread(device.NextPollAt, device.ScheduledIntervalSeconds, interval))
+            {
+                continue;
+            }
+
+            device.NextPollAt = PollSchedule.First(now, interval, Random.Shared.Next(interval));
+            device.ScheduledIntervalSeconds = interval;
+            changed = true;
+        }
+
+        if (changed)
+        {
+            await db.SaveChangesAsync(cancellationToken);
         }
     }
 
@@ -381,7 +471,20 @@ public sealed class PollWorker : BackgroundService
             device.LastSnmpOk = result.SnmpOk;
             device.LastResponseMs = result.ResponseTimeMs;
             device.LastPollAt = result.SampledAt;
-            device.NextPollAt = DateTime.UtcNow.AddSeconds(Math.Max(5, effective.PollIntervalSeconds.Value));
+            var interval = PollSchedule.NormalizeInterval(effective.PollIntervalSeconds.Value);
+            var scheduledAt = device.NextPollAt ?? DateTime.UtcNow;
+            if (PollSchedule.NeedsSpread(device.NextPollAt, device.ScheduledIntervalSeconds, interval))
+            {
+                device.NextPollAt = PollSchedule.First(DateTime.UtcNow, interval, Random.Shared.Next(interval));
+            }
+            else
+            {
+                var cap = PollSchedule.JitterCap(interval);
+                var jitter = cap == 0 ? 0 : Random.Shared.Next(cap + 1);
+                device.NextPollAt = PollSchedule.Next(scheduledAt, DateTime.UtcNow, interval, jitter);
+            }
+
+            device.ScheduledIntervalSeconds = interval;
             AlertTransition? haAlert = null;
             if (result.SnmpOk && result.HaRead)
             {

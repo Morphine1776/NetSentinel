@@ -45,6 +45,7 @@ public class SchemaUpgradeTests
             Assert.Contains("AbsentPolls", interfaceColumns);
             Assert.Contains("LastInterfaceError", deviceColumns);
             Assert.Contains("InterfaceWalkMisses", deviceColumns);
+            Assert.Contains("ScheduledIntervalSeconds", deviceColumns);
 
             await using var command = connection.CreateCommand();
             command.CommandText = "SELECT Monitored, MonitorOverride FROM InterfaceStates WHERE IfIndex = 7";

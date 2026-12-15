@@ -23,6 +23,7 @@ public sealed class Device
     public DateTime CreatedAt { get; set; }
     public DateTime UpdatedAt { get; set; }
     public DateTime? NextPollAt { get; set; }
+    public int? ScheduledIntervalSeconds { get; set; }
 
     public bool? LastPingOk { get; set; }
     public bool? LastSnmpOk { get; set; }

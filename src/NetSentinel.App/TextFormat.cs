@@ -153,6 +153,7 @@ public static class TextFormat
         AlertKind.InterfaceUp => "interface up",
         AlertKind.Threshold => "threshold",
         AlertKind.HaChange => "ha change",
+        AlertKind.InterfaceStale => "interface data",
         _ => kind.ToString()
     };
 }

@@ -283,16 +283,22 @@ internal static class InterfaceTrapAlerts
         var now = DateTime.UtcNow;
         foreach (var trap in interesting)
         {
-            foreach (var state in states.Where(state => state.IfIndex == trap.IfIndex))
+            var index = trap.IfIndex!.Value;
+            var owners = states.Where(item => item.IfIndex == index).ToList();
+            var targets = owners.Count == 0
+                ? matched.Select(device => (Device: device, State: (InterfaceState?)null)).ToList()
+                : owners.Select(state => (Device: matched.First(device => device.Id == state.DeviceId), State: (InterfaceState?)state)).ToList();
+            foreach (var (device, state) in targets)
             {
-                var effect = InterfaceTrapPolicy.Decide(trap.LinkEvent, state.Monitored);
-                var deviceName = names.GetValueOrDefault(state.DeviceId) ?? $"device {state.DeviceId}";
+                var monitored = state is null || state.Monitored;
+                var effect = InterfaceTrapPolicy.Decide(trap.LinkEvent, monitored);
+                var deviceName = names.GetValueOrDefault(device.Id) ?? $"device {device.Id}";
                 if (effect == InterfaceTrapEffect.Suppress)
                 {
                     logger.LogInformation(
                         "Ignored {Event} trap for unmonitored ifIndex {IfIndex} on {Device}",
                         trap.LinkEvent,
-                        state.IfIndex,
+                        index,
                         deviceName);
                     continue;
                 }
@@ -302,9 +308,11 @@ internal static class InterfaceTrapAlerts
                     continue;
                 }
 
-                var scope = $"device:{state.DeviceId}";
-                var key = $"{scope}:if:{state.IfIndex}:down";
-                var label = InterfaceLabel(state);
+                var scope = $"device:{device.Id}";
+                var key = $"{scope}:if:{index}:down";
+                var label = state is null
+                    ? InterfaceLabels.Format(trap.IfName, trap.IfDescr, null, index)
+                    : InterfaceLabel(state);
                 if (effect == InterfaceTrapEffect.OpenDown)
                 {
                     var open = await db.Alerts.AnyAsync(alert => alert.DedupKey == key && alert.State != AlertState.Resolved, cancellationToken);
@@ -319,9 +327,9 @@ internal static class InterfaceTrapAlerts
                         AlertKind.InterfaceDown,
                         AlertSeverity.Warning,
                         $"Interface {label} on {deviceName} is down (linkDown trap).",
-                        state.IfIndex,
+                        index,
                         null);
-                    db.Alerts.Add(Create(state.DeviceId, transition, now));
+                    await AlertStore.OpenAsync(db, device.Id, transition, now, cancellationToken);
                     transitions.Add((deviceName, transition));
                     continue;
                 }
@@ -346,37 +354,24 @@ internal static class InterfaceTrapAlerts
                     AlertKind.InterfaceDown,
                     AlertSeverity.Warning,
                     $"Interface {label} on {deviceName} is up (linkUp trap).",
-                    state.IfIndex,
+                    index,
                     null);
                 transitions.Add((deviceName, resolve));
                 var up = new AlertTransition(
                     AlertTransitionType.Open,
-                    $"{scope}:if:{state.IfIndex}:up:trap:{now.Ticks}",
+                    $"{scope}:if:{index}:up:trap:{now.Ticks}",
                     AlertKind.InterfaceUp,
                     AlertSeverity.Info,
                     $"Interface {label} on {deviceName} is up (linkUp trap).",
-                    state.IfIndex,
+                    index,
                     null);
-                db.Alerts.Add(Create(state.DeviceId, up, now));
+                await AlertStore.OpenAsync(db, device.Id, up, now, cancellationToken);
                 transitions.Add((deviceName, up));
             }
         }
 
         return transitions;
     }
-
-    private static AlertEvent Create(int deviceId, AlertTransition transition, DateTime now) => new()
-    {
-        DeviceId = deviceId,
-        DedupKey = transition.DedupKey,
-        Kind = transition.Kind,
-        Severity = transition.Severity,
-        Message = transition.Message,
-        State = AlertState.Open,
-        IfIndex = transition.IfIndex,
-        RuleId = transition.RuleId,
-        CreatedAt = now
-    };
 
     private static string InterfaceLabel(InterfaceState state)
         => InterfaceLabels.Format(state.IfName, state.IfDescr, state.IfAlias, state.IfIndex);

@@ -30,6 +30,7 @@ public sealed class PolicyValues
     public bool? ExcludeAdminDown { get; set; }
     public bool? RequireAlias { get; set; }
     public bool? UnmonitorDown { get; set; }
+    public bool? OnlyTrunksAndPortChannels { get; set; }
     public bool? AlertOnHaChange { get; set; }
     public bool? AlertOnReboot { get; set; }
 
@@ -53,6 +54,7 @@ public sealed class PolicyValues
         ExcludeAdminDown = false,
         RequireAlias = false,
         UnmonitorDown = false,
+        OnlyTrunksAndPortChannels = false,
         AlertOnHaChange = true,
         AlertOnReboot = true
     };
@@ -80,6 +82,7 @@ public sealed class ResolvedPolicy
     public ResolvedValue<bool> ExcludeAdminDown { get; init; } = null!;
     public ResolvedValue<bool> RequireAlias { get; init; } = null!;
     public ResolvedValue<bool> UnmonitorDown { get; init; } = null!;
+    public ResolvedValue<bool> OnlyTrunksAndPortChannels { get; init; } = null!;
     public ResolvedValue<bool> AlertOnHaChange { get; init; } = null!;
     public ResolvedValue<bool> AlertOnReboot { get; init; } = null!;
 
@@ -106,7 +109,8 @@ public sealed class ResolvedPolicy
             alias,
             ExcludeAdminDown.Value,
             RequireAlias.Value,
-            UnmonitorDown.Value);
+            UnmonitorDown.Value,
+            OnlyTrunksAndPortChannels.Value);
     }
 }
 
@@ -138,6 +142,7 @@ public static class PolicyResolver
             ExcludeAdminDown = Pick(device?.ExcludeAdminDown, location?.ExcludeAdminDown, (root.ExcludeAdminDown ?? fallback.ExcludeAdminDown)!.Value, place),
             RequireAlias = Pick(device?.RequireAlias, location?.RequireAlias, (root.RequireAlias ?? fallback.RequireAlias)!.Value, place),
             UnmonitorDown = Pick(device?.UnmonitorDown, location?.UnmonitorDown, (root.UnmonitorDown ?? fallback.UnmonitorDown)!.Value, place),
+            OnlyTrunksAndPortChannels = Pick(device?.OnlyTrunksAndPortChannels, location?.OnlyTrunksAndPortChannels, (root.OnlyTrunksAndPortChannels ?? fallback.OnlyTrunksAndPortChannels)!.Value, place),
             AlertOnHaChange = Pick(device?.AlertOnHaChange, location?.AlertOnHaChange, (root.AlertOnHaChange ?? fallback.AlertOnHaChange)!.Value, place),
             AlertOnReboot = Pick(device?.AlertOnReboot, location?.AlertOnReboot, (root.AlertOnReboot ?? fallback.AlertOnReboot)!.Value, place)
         };

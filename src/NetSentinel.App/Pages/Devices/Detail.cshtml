@@ -144,6 +144,14 @@
             </label>
             <span class="hint">Standing policy. A manual checkbox still wins. Inherited @PolicyStore.Phrase(Model.Effective.UnmonitorDown).</span>
         </div>
+        <div class="field">
+            <label class="check"><input type="checkbox" name="useTrunks" value="true" checked="@(Model.StoredPolicy.OnlyTrunksAndPortChannels is not null)" /><input type="hidden" name="useTrunks" value="false" /> <span>Override</span></label>
+            <label class="check">
+                <input type="checkbox" name="onlyTrunks" value="true" checked="@Model.Effective.OnlyTrunksAndPortChannels.Value" /><input type="hidden" name="onlyTrunks" value="false" />
+                <span>Only monitor trunks and port-channels</span>
+            </label>
+            <span class="hint">Skipped when the device reports no trunk data. Inherited @PolicyStore.Phrase(Model.Effective.OnlyTrunksAndPortChannels).</span>
+        </div>
         <div class="span-2 actions">
             <button class="btn primary" type="submit">Save filters</button>
         </div>
@@ -154,6 +162,10 @@
     <div class="panel-head">
         <h2>Interfaces</h2>
         <p class="hint">@Model.MonitoredCount monitored@(Model.UnmonitoredCount > 0 ? $" · {Model.UnmonitoredCount} unmonitored hidden from history and alerts" : ""). Rates come from counter deltas.</p>
+        @if (!string.IsNullOrWhiteSpace(Model.Device.LastInterfaceError))
+        {
+            <p class="hint">Showing the last complete interface table. @Model.Device.LastInterfaceError</p>
+        }
     </div>
     @if (!string.IsNullOrEmpty(Model.BulkError))
     {
@@ -208,7 +220,7 @@
                             </td>
                             <td data-label="Interface">
                                 <div>@iface.IfDescr</div>
-                                <div class="sub mono">if @iface.IfIndex@(string.IsNullOrEmpty(iface.IfName) || iface.IfName == iface.IfDescr ? "" : " · " + iface.IfName)@(string.IsNullOrEmpty(iface.IfAlias) ? "" : " · " + iface.IfAlias)</div>
+                                <div class="sub mono">if @iface.IfIndex@(string.IsNullOrEmpty(iface.IfName) || iface.IfName == iface.IfDescr ? "" : " · " + iface.IfName)@(string.IsNullOrEmpty(iface.IfAlias) ? "" : " · " + iface.IfAlias)@(iface.IsTrunk == true ? " · Trunk" : "")@(iface.IsPortChannel ? " · Po" : "")</div>
                             </td>
                             <td data-label="Admin">@TextFormat.Admin(iface.AdminStatus)</td>
                             <td data-label="Oper"><span class="pill @TextFormat.Oper(iface.OperStatus)">@TextFormat.Oper(iface.OperStatus)</span></td>

@@ -131,6 +131,13 @@
     });
   });
 
+  const alertAll = document.getElementById("alert-all");
+  if (alertAll) {
+    alertAll.addEventListener("change", function () {
+      document.querySelectorAll(".alert-select").forEach(function (box) { box.checked = alertAll.checked; });
+    });
+  }
+
   const selectAll = document.getElementById("iface-all");
   if (selectAll) {
     selectAll.addEventListener("change", function () {

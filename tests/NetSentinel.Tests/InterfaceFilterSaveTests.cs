@@ -48,6 +48,8 @@ public class InterfaceFilterSaveTests
             useAlias: false,
             useUnmonitor: false,
             unmonitorDown: true,
+            useTrunks: false,
+            onlyTrunks: false,
             showUnmonitored: false);
 
         Assert.Equal(1, await db.Devices.CountAsync());
@@ -70,11 +72,11 @@ public class InterfaceFilterSaveTests
         var page = new DetailModel(db, new InterfaceMonitorService(db));
         var input = new InterfacePolicyInput { IncludePattern = "*uplink*", Syntax = "glob", MatchName = true, MatchDescr = true, MatchAlias = true };
 
-        await page.OnPostFiltersAsync(device.Id, input, true, false, false, false, false, false, false, false, false);
+        await page.OnPostFiltersAsync(device.Id, input, true, false, false, false, false, false, false, false, false, false, false);
         Assert.Equal("*uplink*", (await db.Devices.SingleAsync()).IfIncludePattern);
 
         db.ChangeTracker.Clear();
-        await page.OnPostFiltersAsync(device.Id, input, false, false, false, false, false, false, false, false, false);
+        await page.OnPostFiltersAsync(device.Id, input, false, false, false, false, false, false, false, false, false, false, false);
         var saved = await db.Devices.SingleAsync();
         Assert.Equal(device.Id, saved.Id);
         Assert.Null(saved.IfIncludePattern);

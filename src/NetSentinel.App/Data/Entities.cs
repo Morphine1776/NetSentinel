@@ -23,6 +23,7 @@ public sealed class Device
     public DateTime CreatedAt { get; set; }
     public DateTime UpdatedAt { get; set; }
     public DateTime? NextPollAt { get; set; }
+    public int? ScheduledIntervalSeconds { get; set; }
 
     public bool? LastPingOk { get; set; }
     public bool? LastSnmpOk { get; set; }
@@ -34,6 +35,8 @@ public sealed class Device
     public long? UptimePendingTicks { get; set; }
     public DateTime? LastPollAt { get; set; }
     public string? LastError { get; set; }
+    public string? LastInterfaceError { get; set; }
+    public int InterfaceWalkMisses { get; set; }
     public int ConsecutiveFailures { get; set; }
     public string GroupName { get; set; } = "";
     public string Location { get; set; } = "";
@@ -48,6 +51,7 @@ public sealed class Device
     public bool? IfExcludeAdminDown { get; set; }
     public bool? IfRequireAlias { get; set; }
     public bool? UnmonitorDown { get; set; }
+    public bool? OnlyTrunksAndPortChannels { get; set; }
     public bool? AlertOnHaChange { get; set; }
     public bool? AlertOnReboot { get; set; }
     public bool UptimeDipCorroborated { get; set; }
@@ -118,6 +122,9 @@ public sealed class InterfaceState
     public double? InUtil { get; set; }
     public double? OutUtil { get; set; }
     public bool Present { get; set; } = true;
+    public int AbsentPolls { get; set; }
+    public bool? IsTrunk { get; set; }
+    public bool IsPortChannel { get; set; }
     public bool Monitored { get; set; } = true;
     public bool? MonitorOverride { get; set; }
     public DateTime UpdatedAt { get; set; }
@@ -221,6 +228,7 @@ public sealed class MonitorPolicy
     public bool? IfExcludeAdminDown { get; set; }
     public bool? IfRequireAlias { get; set; }
     public bool? UnmonitorDown { get; set; }
+    public bool? OnlyTrunksAndPortChannels { get; set; }
     public bool? AlertOnHaChange { get; set; }
     public bool? AlertOnReboot { get; set; }
 }

@@ -17,7 +17,8 @@ public enum AlertKind
     InterfaceDown = 3,
     InterfaceUp = 4,
     Threshold = 5,
-    HaChange = 6
+    HaChange = 6,
+    InterfaceStale = 7
 }
 
 public enum ThresholdOperator

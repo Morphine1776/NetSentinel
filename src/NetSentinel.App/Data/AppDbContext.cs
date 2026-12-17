@@ -175,6 +175,7 @@ public static class SchemaUpgrader
         await AddColumn(connection, columns, "TimeoutMs", "ALTER TABLE Devices ADD COLUMN TimeoutMs INTEGER NULL", cancellationToken);
         await AddColumn(connection, columns, "Retries", "ALTER TABLE Devices ADD COLUMN Retries INTEGER NULL", cancellationToken);
         await AddColumn(connection, columns, "UnmonitorDown", "ALTER TABLE Devices ADD COLUMN UnmonitorDown INTEGER NULL", cancellationToken);
+        await AddColumn(connection, columns, "OnlyTrunksAndPortChannels", "ALTER TABLE Devices ADD COLUMN OnlyTrunksAndPortChannels INTEGER NULL", cancellationToken);
         await AddColumn(connection, columns, "AlertOnHaChange", "ALTER TABLE Devices ADD COLUMN AlertOnHaChange INTEGER NULL", cancellationToken);
         await AddColumn(connection, columns, "AlertOnReboot", "ALTER TABLE Devices ADD COLUMN AlertOnReboot INTEGER NULL", cancellationToken);
         await AddColumn(connection, columns, "UptimeDipCorroborated", "ALTER TABLE Devices ADD COLUMN UptimeDipCorroborated INTEGER NOT NULL DEFAULT 0", cancellationToken);
@@ -186,6 +187,9 @@ public static class SchemaUpgrader
         await AddColumn(connection, columns, "HaPendingCount", "ALTER TABLE Devices ADD COLUMN HaPendingCount INTEGER NOT NULL DEFAULT 0", cancellationToken);
         await AddColumn(connection, columns, "LastUptimeSource", "ALTER TABLE Devices ADD COLUMN LastUptimeSource TEXT NULL", cancellationToken);
         await AddColumn(connection, columns, "UptimePendingTicks", "ALTER TABLE Devices ADD COLUMN UptimePendingTicks INTEGER NULL", cancellationToken);
+        await AddColumn(connection, columns, "LastInterfaceError", "ALTER TABLE Devices ADD COLUMN LastInterfaceError TEXT NULL", cancellationToken);
+        await AddColumn(connection, columns, "InterfaceWalkMisses", "ALTER TABLE Devices ADD COLUMN InterfaceWalkMisses INTEGER NOT NULL DEFAULT 0", cancellationToken);
+        await AddColumn(connection, columns, "ScheduledIntervalSeconds", "ALTER TABLE Devices ADD COLUMN ScheduledIntervalSeconds INTEGER NULL", cancellationToken);
         await RelaxPolicyColumnsAsync(connection, cancellationToken);
 
         var interfaceColumns = await ReadColumnNames(connection, "InterfaceStates", cancellationToken);
@@ -194,6 +198,9 @@ public static class SchemaUpgrader
             await AddColumn(connection, interfaceColumns, "Monitored", "ALTER TABLE InterfaceStates ADD COLUMN Monitored INTEGER NOT NULL DEFAULT 1", cancellationToken);
             await AddColumn(connection, interfaceColumns, "MonitorOverride", "ALTER TABLE InterfaceStates ADD COLUMN MonitorOverride INTEGER NULL", cancellationToken);
             await AddColumn(connection, interfaceColumns, "IfAlias", "ALTER TABLE InterfaceStates ADD COLUMN IfAlias TEXT NOT NULL DEFAULT ''", cancellationToken);
+            await AddColumn(connection, interfaceColumns, "AbsentPolls", "ALTER TABLE InterfaceStates ADD COLUMN AbsentPolls INTEGER NOT NULL DEFAULT 0", cancellationToken);
+            await AddColumn(connection, interfaceColumns, "IsTrunk", "ALTER TABLE InterfaceStates ADD COLUMN IsTrunk INTEGER NULL", cancellationToken);
+            await AddColumn(connection, interfaceColumns, "IsPortChannel", "ALTER TABLE InterfaceStates ADD COLUMN IsPortChannel INTEGER NOT NULL DEFAULT 0", cancellationToken);
         }
 
         foreach (var sql in new[]
@@ -237,6 +244,7 @@ public static class SchemaUpgrader
                 IfExcludeAdminDown INTEGER NULL,
                 IfRequireAlias INTEGER NULL,
                 UnmonitorDown INTEGER NULL,
+                OnlyTrunksAndPortChannels INTEGER NULL,
                 AlertOnHaChange INTEGER NULL,
                 AlertOnReboot INTEGER NULL
             )
@@ -254,6 +262,7 @@ public static class SchemaUpgrader
         if (policyColumns.Count > 0)
         {
             await AddColumn(connection, policyColumns, "AlertOnReboot", "ALTER TABLE MonitorPolicies ADD COLUMN AlertOnReboot INTEGER NULL", cancellationToken);
+            await AddColumn(connection, policyColumns, "OnlyTrunksAndPortChannels", "ALTER TABLE MonitorPolicies ADD COLUMN OnlyTrunksAndPortChannels INTEGER NULL", cancellationToken);
         }
     }
 

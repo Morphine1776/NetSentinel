@@ -50,6 +50,33 @@ public sealed class AlertsModel : PageModel
         return RedirectToPage(new { state });
     }
 
+    public async Task<IActionResult> OnPostBulkAsync(string? action, string? state, long[]? selected)
+    {
+        var filter = string.Equals(state, "all", StringComparison.OrdinalIgnoreCase) ? "all" : "open";
+        var query = _db.Alerts.AsQueryable();
+        if (filter != "all")
+        {
+            query = query.Where(alert => alert.State != AlertState.Resolved);
+        }
+
+        if (action is "ack-selected" or "resolve-selected")
+        {
+            var ids = selected ?? Array.Empty<long>();
+            query = query.Where(alert => ids.Contains(alert.Id));
+        }
+
+        if (action is "ack-selected" or "ack-all")
+        {
+            await AlertStore.AcknowledgeAsync(_db, query, HttpContext.RequestAborted);
+        }
+        else if (action is "resolve-selected" or "resolve-all")
+        {
+            await AlertStore.ResolveAsync(_db, query, HttpContext.RequestAborted);
+        }
+
+        return RedirectToPage(new { state = filter == "all" ? "all" : null });
+    }
+
     private async Task LoadAsync()
     {
         var query = _db.Alerts.AsNoTracking().AsQueryable();

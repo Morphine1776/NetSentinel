@@ -28,49 +28,139 @@ public sealed class PollWorker : BackgroundService
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        await Task.Delay(TimeSpan.FromSeconds(1), stoppingToken);
-        var gate = new SemaphoreSlim(Math.Max(1, _options.Value.MaxConcurrentPolls));
+        try
+        {
+            await Task.Delay(TimeSpan.FromSeconds(1), stoppingToken);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+
+        try
+        {
+            await SpreadAsync(everyone: true, stoppingToken);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Could not spread poll times");
+        }
+
+        var limit = Math.Max(1, _options.Value.MaxConcurrentPolls);
+        var dispatcher = new PollDispatcher(limit);
+        var running = new Dictionary<int, Task>();
         while (!stoppingToken.IsCancellationRequested)
         {
-            List<int> due = new();
             try
             {
-                using var scope = _scopes.CreateScope();
-                var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-                var now = DateTime.UtcNow;
-                due = await db.Devices.AsNoTracking()
-                    .Where(device => device.Enabled && (device.NextPollAt == null || device.NextPollAt <= now))
-                    .Select(device => device.Id)
-                    .ToListAsync(stoppingToken);
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                _logger.LogError(ex, "Could not list devices due for polling");
-            }
-
-            var polls = due.Select(async id =>
-            {
-                await gate.WaitAsync(stoppingToken);
-                try
+                await CollectFinishedAsync(running, dispatcher);
+                await SpreadAsync(everyone: false, stoppingToken);
+                var slots = limit - dispatcher.InFlight;
+                if (slots > 0)
                 {
-                    await PollDeviceAsync(id, stoppingToken);
+                    var due = await DueIdsAsync(slots, running.Keys, stoppingToken);
+                    foreach (var id in dispatcher.Start(due))
+                    {
+                        running[id] = PollDeviceAsync(id, stoppingToken);
+                    }
                 }
-                finally
-                {
-                    gate.Release();
-                }
-            }).ToList();
-
-            try
-            {
-                await Task.WhenAll(polls);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
                 break;
             }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Poll scheduler failed");
+            }
 
-            await Task.Delay(TimeSpan.FromSeconds(1), stoppingToken);
+            try
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(250), stoppingToken);
+            }
+            catch (OperationCanceledException)
+            {
+                break;
+            }
+        }
+
+        try
+        {
+            await Task.WhenAll(running.Values);
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or AggregateException)
+        {
+        }
+    }
+
+    private async Task CollectFinishedAsync(Dictionary<int, Task> running, PollDispatcher dispatcher)
+    {
+        var finished = running.Where(item => item.Value.IsCompleted).Select(item => item.Key).ToList();
+        foreach (var id in finished)
+        {
+            var task = running[id];
+            running.Remove(id);
+            dispatcher.Finish(id);
+            try
+            {
+                await task;
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                _logger.LogError(ex, "Poll failed for device {Id}", id);
+            }
+        }
+    }
+
+    private async Task<List<int>> DueIdsAsync(int slots, IEnumerable<int> inFlight, CancellationToken cancellationToken)
+    {
+        using var scope = _scopes.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var now = DateTime.UtcNow;
+        var busy = inFlight.ToList();
+        var query = db.Devices.AsNoTracking()
+            .Where(device => device.Enabled && device.NextPollAt != null && device.NextPollAt <= now);
+        if (busy.Count > 0)
+        {
+            query = query.Where(device => !busy.Contains(device.Id));
+        }
+
+        return await query
+            .OrderBy(device => device.NextPollAt)
+            .ThenBy(device => device.Id)
+            .Select(device => device.Id)
+            .Take(slots)
+            .ToListAsync(cancellationToken);
+    }
+
+    private async Task SpreadAsync(bool everyone, CancellationToken cancellationToken)
+    {
+        using var scope = _scopes.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var catalog = await PolicyStore.LoadAsync(db, cancellationToken);
+        var devices = await db.Devices.Where(device => device.Enabled).ToListAsync(cancellationToken);
+        var now = DateTime.UtcNow;
+        var changed = false;
+        foreach (var device in devices)
+        {
+            var interval = PollSchedule.NormalizeInterval(catalog.Resolve(device).PollIntervalSeconds.Value);
+            if (!everyone && !PollSchedule.NeedsSpread(device.NextPollAt, device.ScheduledIntervalSeconds, interval))
+            {
+                continue;
+            }
+
+            device.NextPollAt = PollSchedule.First(now, interval, Random.Shared.Next(interval));
+            device.ScheduledIntervalSeconds = interval;
+            changed = true;
+        }
+
+        if (changed)
+        {
+            await db.SaveChangesAsync(cancellationToken);
         }
     }
 
@@ -147,87 +237,180 @@ public sealed class PollWorker : BackgroundService
                 }
             }
             var currentInterfaces = new List<InterfaceSnapshot>();
-            var monitorRules = effective.InterfaceRules();
+            var trunkKnown = (result.TrunkWalkSucceeded && result.TrunkByIndex.Count > 0) || states.Any(state => state.IsTrunk is not null);
+            var monitorRules = effective.InterfaceRules() with { TrunkDataAvailable = trunkKnown };
             if (result.SnmpOk)
             {
-                var seen = new HashSet<int>();
-                foreach (var reading in result.Interfaces)
+                var plan = InterfaceWalk.Plan(
+                    states.Select(state => new InterfaceSlot(state.IfIndex, state.Present, state.AbsentPolls)).ToList(),
+                    result.Interfaces.Select(reading => reading.IfIndex).ToList(),
+                    result.InterfaceWalkFailed,
+                    result.InterfaceWalkError);
+                if (!plan.Accept)
                 {
-                    seen.Add(reading.IfIndex);
-                    var state = states.FirstOrDefault(item => item.IfIndex == reading.IfIndex);
-                    double? inBps = null;
-                    double? outBps = null;
-                    double? inUtil = null;
-                    double? outUtil = null;
-                    if (state is { Present: true } && state.CounterBits == reading.CounterBits)
+                    _logger.LogWarning(
+                        "Interface table for {Name} ({Host}) kept: {Reason}",
+                        device.Name,
+                        device.Host,
+                        plan.Reason);
+                    device.LastInterfaceError = plan.Reason;
+                    device.InterfaceWalkMisses++;
+                    IReadOnlyList<OperProbe> probes = Array.Empty<OperProbe>();
+                    try
                     {
-                        var elapsed = (result.SampledAt - state.UpdatedAt).TotalSeconds;
-                        inBps = CounterMath.BitsPerSecond(CounterStorage.Unpack(state.InOctets), reading.InOctets, reading.CounterBits, elapsed, uptimeReset);
-                        outBps = CounterMath.BitsPerSecond(CounterStorage.Unpack(state.OutOctets), reading.OutOctets, reading.CounterBits, elapsed, uptimeReset);
-                        inUtil = CounterMath.UtilizationPercent(inBps, reading.SpeedBps);
-                        outUtil = CounterMath.UtilizationPercent(outBps, reading.SpeedBps);
+                        probes = _poller.ReadOperStatus(
+                            target,
+                            states.Where(state => state.Present && state.Monitored).Select(state => state.IfIndex).ToList());
+                    }
+                    catch (Exception ex) when (ex is not OperationCanceledException)
+                    {
+                        _logger.LogWarning(ex, "Interface status probe failed for {Name}", device.Name);
                     }
 
-                    if (state is null)
-                    {
-                        state = new InterfaceState { DeviceId = id, IfIndex = reading.IfIndex };
-                        db.InterfaceStates.Add(state);
-                        states.Add(state);
-                    }
-
-                    state.IfDescr = reading.IfDescr;
-                    state.IfName = reading.IfName;
-                    state.IfAlias = reading.IfAlias;
-                    state.AdminStatus = reading.AdminStatus;
-                    state.OperStatus = reading.OperStatus;
-                    state.SpeedBps = CounterStorage.Pack(reading.SpeedBps);
-                    state.InOctets = CounterStorage.Pack(reading.InOctets);
-                    state.OutOctets = CounterStorage.Pack(reading.OutOctets);
-                    state.CounterBits = reading.CounterBits;
-                    state.InBps = inBps;
-                    state.OutBps = outBps;
-                    state.InUtil = inUtil;
-                    state.OutUtil = outUtil;
-                    state.Present = true;
-                    state.UpdatedAt = result.SampledAt;
-                    var monitored = InterfaceMonitor.Evaluate(
-                        new InterfaceIdentity(reading.IfName, reading.IfDescr, reading.IfAlias, reading.AdminStatus, reading.OperStatus),
-                        monitorRules,
-                        state.MonitorOverride);
-                    state.Monitored = monitored;
-
-                    if (monitored)
-                    {
-                        db.InterfaceSamples.Add(new InterfaceSample
-                        {
-                            DeviceId = id,
-                            IfIndex = reading.IfIndex,
-                            Timestamp = result.SampledAt,
-                            OperStatus = reading.OperStatus,
-                            InBps = inBps,
-                            OutBps = outBps,
-                            InUtil = inUtil,
-                            OutUtil = outUtil
-                        });
-                    }
-
-                    currentInterfaces.Add(new InterfaceSnapshot(
-                        reading.IfIndex,
-                        reading.IfDescr,
-                        reading.IfName,
-                        reading.AdminStatus,
-                        reading.OperStatus,
-                        inBps,
-                        outBps,
-                        inUtil,
-                        outUtil,
-                        monitored,
-                        reading.IfAlias));
+                    ApplyOperProbes(states, probes);
+                    currentInterfaces.AddRange(states.Where(state => state.Present).Select(ToSnapshot));
                 }
-
-                foreach (var state in states.Where(item => !seen.Contains(item.IfIndex)))
+                else
                 {
-                    state.Present = false;
+                    device.LastInterfaceError = null;
+                    device.InterfaceWalkMisses = 0;
+                    var presence = plan.Rows.ToDictionary(row => row.IfIndex);
+                    var seen = new HashSet<int>();
+                    foreach (var reading in result.Interfaces)
+                    {
+                        seen.Add(reading.IfIndex);
+                        var state = states.FirstOrDefault(item => item.IfIndex == reading.IfIndex);
+                        var keepCounters = state is { Present: true, CounterBits: 64 } && !result.InterfaceExtensionsWalked;
+                        double? inBps = null;
+                        double? outBps = null;
+                        double? inUtil = null;
+                        double? outUtil = null;
+                        if (keepCounters)
+                        {
+                            inBps = state!.InBps;
+                            outBps = state.OutBps;
+                            inUtil = state.InUtil;
+                            outUtil = state.OutUtil;
+                        }
+                        else if (state is { Present: true } && state.CounterBits == reading.CounterBits)
+                        {
+                            var elapsed = (result.SampledAt - state.UpdatedAt).TotalSeconds;
+                            inBps = CounterMath.BitsPerSecond(CounterStorage.Unpack(state.InOctets), reading.InOctets, reading.CounterBits, elapsed, uptimeReset);
+                            outBps = CounterMath.BitsPerSecond(CounterStorage.Unpack(state.OutOctets), reading.OutOctets, reading.CounterBits, elapsed, uptimeReset);
+                            inUtil = CounterMath.UtilizationPercent(inBps, reading.SpeedBps);
+                            outUtil = CounterMath.UtilizationPercent(outBps, reading.SpeedBps);
+                        }
+
+                        if (state is null)
+                        {
+                            state = new InterfaceState { DeviceId = id, IfIndex = reading.IfIndex };
+                            db.InterfaceStates.Add(state);
+                            states.Add(state);
+                        }
+
+                        state.IfDescr = reading.IfDescr;
+                        if (result.InterfaceExtensionsWalked || !string.IsNullOrWhiteSpace(reading.IfName))
+                        {
+                            state.IfName = reading.IfName;
+                        }
+
+                        if (result.InterfaceExtensionsWalked || !string.IsNullOrWhiteSpace(reading.IfAlias))
+                        {
+                            state.IfAlias = reading.IfAlias;
+                        }
+
+                        state.AdminStatus = reading.AdminStatus;
+                        state.OperStatus = reading.OperStatus;
+                        if (result.InterfaceExtensionsWalked || state.SpeedBps == 0)
+                        {
+                            state.SpeedBps = CounterStorage.Pack(reading.SpeedBps);
+                        }
+
+                        if (!keepCounters)
+                        {
+                            state.InOctets = CounterStorage.Pack(reading.InOctets);
+                            state.OutOctets = CounterStorage.Pack(reading.OutOctets);
+                            state.CounterBits = reading.CounterBits;
+                            state.UpdatedAt = result.SampledAt;
+                        }
+
+                        state.InBps = inBps;
+                        state.OutBps = outBps;
+                        state.InUtil = inUtil;
+                        state.OutUtil = outUtil;
+                        var slot = presence[reading.IfIndex];
+                        state.Present = slot.Present;
+                        state.AbsentPolls = slot.Misses;
+                        if (reading.IfType > 0 || !string.IsNullOrWhiteSpace(state.IfName) || !string.IsNullOrWhiteSpace(state.IfDescr))
+                        {
+                            state.IsPortChannel = TrunkPorts.IsPortChannel(reading.IfType, state.IfName, state.IfDescr);
+                        }
+
+                        if (result.TrunkWalkSucceeded && result.TrunkByIndex.Count > 0)
+                        {
+                            state.IsTrunk = result.TrunkByIndex.TryGetValue(state.IfIndex, out var trunk) && trunk;
+                        }
+
+                        var name = string.IsNullOrWhiteSpace(state.IfName) ? reading.IfName : state.IfName;
+                        var alias = string.IsNullOrWhiteSpace(state.IfAlias) ? reading.IfAlias : state.IfAlias;
+                        var monitored = InterfaceMonitor.Evaluate(
+                            new InterfaceIdentity(name, state.IfDescr, alias, state.AdminStatus, state.OperStatus, state.IsTrunk, state.IsPortChannel),
+                            monitorRules,
+                            state.MonitorOverride);
+                        state.Monitored = monitored;
+
+                        if (monitored)
+                        {
+                            db.InterfaceSamples.Add(new InterfaceSample
+                            {
+                                DeviceId = id,
+                                IfIndex = reading.IfIndex,
+                                Timestamp = result.SampledAt,
+                                OperStatus = reading.OperStatus,
+                                InBps = inBps,
+                                OutBps = outBps,
+                                InUtil = inUtil,
+                                OutUtil = outUtil
+                            });
+                        }
+
+                        currentInterfaces.Add(new InterfaceSnapshot(
+                            reading.IfIndex,
+                            state.IfDescr,
+                            state.IfName,
+                            state.AdminStatus,
+                            state.OperStatus,
+                            inBps,
+                            outBps,
+                            inUtil,
+                            outUtil,
+                            monitored,
+                            state.IfAlias));
+                    }
+
+                    foreach (var state in states)
+                    {
+                        if (seen.Contains(state.IfIndex) || !presence.TryGetValue(state.IfIndex, out var slot))
+                        {
+                            continue;
+                        }
+
+                        state.Present = slot.Present;
+                        state.AbsentPolls = slot.Misses;
+                        if (result.TrunkWalkSucceeded && result.TrunkByIndex.Count > 0)
+                        {
+                            state.IsTrunk = result.TrunkByIndex.TryGetValue(state.IfIndex, out var missedTrunk) && missedTrunk;
+                        }
+
+                        if (state.Present)
+                        {
+                            state.Monitored = InterfaceMonitor.Evaluate(
+                                new InterfaceIdentity(state.IfName ?? "", state.IfDescr ?? "", state.IfAlias ?? "", state.AdminStatus, state.OperStatus, state.IsTrunk, state.IsPortChannel),
+                                monitorRules,
+                                state.MonitorOverride);
+                            currentInterfaces.Add(ToSnapshot(state));
+                        }
+                    }
                 }
 
                 await ReplaceDiscoveredLinksAsync(db, device.Id, result.Neighbors, states, cancellationToken);
@@ -308,7 +491,20 @@ public sealed class PollWorker : BackgroundService
             device.LastSnmpOk = result.SnmpOk;
             device.LastResponseMs = result.ResponseTimeMs;
             device.LastPollAt = result.SampledAt;
-            device.NextPollAt = DateTime.UtcNow.AddSeconds(Math.Max(5, effective.PollIntervalSeconds.Value));
+            var interval = PollSchedule.NormalizeInterval(effective.PollIntervalSeconds.Value);
+            var scheduledAt = device.NextPollAt ?? DateTime.UtcNow;
+            if (PollSchedule.NeedsSpread(device.NextPollAt, device.ScheduledIntervalSeconds, interval))
+            {
+                device.NextPollAt = PollSchedule.First(DateTime.UtcNow, interval, Random.Shared.Next(interval));
+            }
+            else
+            {
+                var cap = PollSchedule.JitterCap(interval);
+                var jitter = cap == 0 ? 0 : Random.Shared.Next(cap + 1);
+                device.NextPollAt = PollSchedule.Next(scheduledAt, DateTime.UtcNow, interval, jitter);
+            }
+
+            device.ScheduledIntervalSeconds = interval;
             AlertTransition? haAlert = null;
             if (result.SnmpOk && result.HaRead)
             {
@@ -342,6 +538,19 @@ public sealed class PollWorker : BackgroundService
                 transitions.Add(haAlert);
             }
 
+            var staleKey = scopeKey + ":interfaces:stale";
+            if (result.SnmpOk && InterfaceWalk.ShouldWarn(device.InterfaceWalkMisses))
+            {
+                if (!openKeys.Contains(staleKey))
+                {
+                    transitions.Add(InterfaceDataTransition(scopeKey, device.Name, open: true));
+                }
+            }
+            else if (result.SnmpOk && device.InterfaceWalkMisses == 0 && openKeys.Contains(staleKey))
+            {
+                transitions.Add(InterfaceDataTransition(scopeKey, device.Name, open: false));
+            }
+
             if (effective.AlertOnReboot.Value)
             {
                 var rebootAlert = RebootTransition(scopeKey, device.Name, reboot, uptime.StoredTicks);
@@ -363,18 +572,7 @@ public sealed class PollWorker : BackgroundService
             {
                 if (transition.Type == AlertTransitionType.Open)
                 {
-                    db.Alerts.Add(new AlertEvent
-                    {
-                        DeviceId = device.Id,
-                        DedupKey = transition.DedupKey,
-                        Kind = transition.Kind,
-                        Severity = transition.Severity,
-                        Message = transition.Message,
-                        State = AlertState.Open,
-                        IfIndex = transition.IfIndex,
-                        RuleId = transition.RuleId,
-                        CreatedAt = now
-                    });
+                    await AlertStore.OpenAsync(db, device.Id, transition, now, cancellationToken);
                     continue;
                 }
 
@@ -408,6 +606,36 @@ public sealed class PollWorker : BackgroundService
             _logger.LogError(ex, "Poll failed for device {Id}", id);
         }
     }
+
+    private static void ApplyOperProbes(IReadOnlyList<InterfaceState> states, IReadOnlyList<OperProbe> probes)
+    {
+        foreach (var probe in probes)
+        {
+            var state = states.FirstOrDefault(item => item.IfIndex == probe.IfIndex && item.Present);
+            if (state is null)
+            {
+                continue;
+            }
+
+            var updated = InterfaceWalk.WithProbe(
+                new InterfaceSnapshot(state.IfIndex, state.IfDescr, state.IfName, state.AdminStatus, state.OperStatus, state.InBps, state.OutBps, state.InUtil, state.OutUtil, state.Monitored, state.IfAlias),
+                probe);
+            state.AdminStatus = updated.AdminStatus;
+            state.OperStatus = updated.OperStatus;
+        }
+    }
+
+    public static AlertTransition InterfaceDataTransition(string scope, string deviceName, bool open)
+        => new(
+            open ? AlertTransitionType.Open : AlertTransitionType.Resolve,
+            scope + ":interfaces:stale",
+            AlertKind.InterfaceStale,
+            AlertSeverity.Warning,
+            open
+                ? $"Interface data unavailable for {deviceName}."
+                : $"Interface data for {deviceName} is available again.",
+            null,
+            null);
 
     public static AlertTransition? RebootTransition(string scope, string deviceName, bool shouldOpen, long? ticks)
     {

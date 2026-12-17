@@ -170,6 +170,59 @@ public class InterfaceLabelTests
         }
     }
 
+    [Fact]
+    public async Task A_linkDown_for_a_missing_interface_still_alerts()
+    {
+        var path = Path.Combine(Path.GetTempPath(), "netsentinel-trap-" + Guid.NewGuid().ToString("n") + ".db");
+        try
+        {
+            var options = new DbContextOptionsBuilder<AppDbContext>().UseSqlite($"Data Source={path}").Options;
+            await using var db = new AppDbContext(options);
+            await db.Database.EnsureCreatedAsync();
+            var now = DateTime.UtcNow;
+            var device = new Device { Name = "SET-MDF-C9500-SW1", Host = "10.4.4.7", CreatedAt = now, UpdatedAt = now };
+            db.Devices.Add(device);
+            await db.SaveChangesAsync();
+
+            var down = await InterfaceTrapAlerts.ApplyAsync(
+                db,
+                IPAddress.Parse("10.4.4.7"),
+                new[]
+                {
+                    new ParsedTrap(
+                        "v2c",
+                        "public",
+                        "1.3.6.1.6.3.1.1.5.3",
+                        "linkDown",
+                        "",
+                        false,
+                        12,
+                        "down",
+                        "Gi1/0/48",
+                        "GigabitEthernet1/0/48")
+                },
+                NullLogger.Instance,
+                CancellationToken.None);
+            var opened = Assert.Single(down);
+            Assert.Equal("device:" + device.Id + ":if:12:down", opened.Transition.DedupKey);
+            Assert.Equal("Interface Gi1/0/48 on SET-MDF-C9500-SW1 is down (linkDown trap).", opened.Transition.Message);
+            Assert.Equal(AlertKind.InterfaceDown, opened.Transition.Kind);
+        }
+        finally
+        {
+            foreach (var suffix in new[] { "", "-wal", "-shm" })
+            {
+                try
+                {
+                    File.Delete(path + suffix);
+                }
+                catch (IOException)
+                {
+                }
+            }
+        }
+    }
+
     private static HashSet<string> Empty() => new(StringComparer.Ordinal);
 
     private static HashSet<string> Keys(params string[] keys) => new(keys, StringComparer.Ordinal);

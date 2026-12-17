@@ -14,7 +14,9 @@ public sealed record ParsedTrap(
     string Varbinds,
     bool IsInform,
     int? IfIndex = null,
-    string? LinkEvent = null);
+    string? LinkEvent = null,
+    string? IfName = null,
+    string? IfDescr = null);
 
 public static class SnmpTrapParser
 {
@@ -47,6 +49,9 @@ public static class SnmpTrapParser
 
         var security = SafeCommunity(message);
         var varbinds = FormatVarbinds(message);
+        var ifIndex = FindIfIndex(message);
+        var ifName = FindColumnText(message, "1.3.6.1.2.1.31.1.1.1.1");
+        var ifDescr = FindColumnText(message, "1.3.6.1.2.1.2.2.1.2");
         if (message is TrapV1Message v1)
         {
             var oid = v1.Enterprise.ToString();
@@ -62,7 +67,7 @@ public static class SnmpTrapParser
                 GenericCode.LinkUp => "up",
                 _ => null
             };
-            return new ParsedTrap("v1", security, oid, summary, varbinds, false, FindIfIndex(message), v1Event);
+            return new ParsedTrap("v1", security, oid, summary, varbinds, false, ifIndex, v1Event, ifName, ifDescr);
         }
 
         var version = message.Version == VersionCode.V3 ? "v3" : "v2c";
@@ -71,7 +76,7 @@ public static class SnmpTrapParser
             : FindTrapOid(message) ?? "";
         var kind = type == SnmpType.InformRequestPdu ? "inform" : "trap";
         var text = $"SNMP{version} {kind} {trapOid}";
-        return new ParsedTrap(version, security, trapOid, text, varbinds, type == SnmpType.InformRequestPdu, FindIfIndex(message), LinkEvent(trapOid));
+        return new ParsedTrap(version, security, trapOid, text, varbinds, type == SnmpType.InformRequestPdu, ifIndex, LinkEvent(trapOid), ifName, ifDescr);
     }
 
     public static byte[]? InformResponse(ISnmpMessage message)
@@ -134,6 +139,33 @@ public static class SnmpTrapParser
                     {
                         return index;
                     }
+                }
+            }
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+
+        return null;
+    }
+
+    private static string? FindColumnText(ISnmpMessage message, string column)
+    {
+        try
+        {
+            var prefix = column + ".";
+            foreach (var variable in message.Variables())
+            {
+                if (!variable.Id.ToString().StartsWith(prefix, StringComparison.Ordinal) || SnmpValues.IsException(variable.Data))
+                {
+                    continue;
+                }
+
+                var text = SnmpValues.Format(variable.Data).Trim();
+                if (!string.IsNullOrWhiteSpace(text))
+                {
+                    return text;
                 }
             }
         }

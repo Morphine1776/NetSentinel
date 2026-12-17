@@ -323,6 +323,22 @@
 
     <div class="policy-field" data-policy-field>
         <div class="policy-field-head">
+            <span>Trunks and port-channels</span>
+            @if (Model.AllowInherit)
+            {
+                <label class="check"><input data-override type="checkbox" name="@(prefix).UseOnlyTrunksAndPortChannels" value="true" checked="@form.UseOnlyTrunksAndPortChannels" /><input type="hidden" name="@(prefix).UseOnlyTrunksAndPortChannels" value="false" /> <span>Override</span></label>
+            }
+        </div>
+        @if (Model.AllowInherit)
+        {
+            <p class="inherit-note">Inherited @(effective.OnlyTrunksAndPortChannels.Value ? "yes" : "no") @Phrase(effective.OnlyTrunksAndPortChannels)</p>
+        }
+        <label class="check"><input type="checkbox" name="@(prefix).OnlyTrunksAndPortChannels" value="true" checked="@form.OnlyTrunksAndPortChannels" /><input type="hidden" name="@(prefix).OnlyTrunksAndPortChannels" value="false" /> <span>Only monitor trunks and port-channels</span></label>
+        <p class="hint">Access ports are skipped when the switch reports trunk state. Firewalls with no trunk data keep the other rules. A manual checkbox still wins.</p>
+    </div>
+
+    <div class="policy-field" data-policy-field>
+        <div class="policy-field-head">
             <span>HA change alert</span>
             @if (Model.AllowInherit)
             {

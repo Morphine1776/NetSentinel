@@ -8,7 +8,14 @@ public enum InterfacePatternSyntax
     Regex
 }
 
-public sealed record InterfaceIdentity(string Name, string Descr, string Alias, int AdminStatus, int OperStatus = 0);
+public sealed record InterfaceIdentity(
+    string Name,
+    string Descr,
+    string Alias,
+    int AdminStatus,
+    int OperStatus = 0,
+    bool? IsTrunk = null,
+    bool IsPortChannel = false);
 
 public sealed record InterfaceMonitorRules(
     string IncludePattern,
@@ -19,7 +26,9 @@ public sealed record InterfaceMonitorRules(
     bool MatchAlias,
     bool ExcludeAdminDown,
     bool RequireAlias,
-    bool UnmonitorDown = false)
+    bool UnmonitorDown = false,
+    bool OnlyTrunksAndPortChannels = false,
+    bool TrunkDataAvailable = false)
 {
     public static InterfaceMonitorRules MonitorAll { get; } = new("", "", InterfacePatternSyntax.Glob, true, true, true, false, false);
 }
@@ -69,6 +78,11 @@ public static class InterfaceMonitor
         }
 
         if (rules.ExcludeAdminDown && iface.AdminStatus == AdminDown)
+        {
+            return false;
+        }
+
+        if (rules.OnlyTrunksAndPortChannels && rules.TrunkDataAvailable && iface.IsTrunk != true && !iface.IsPortChannel)
         {
             return false;
         }

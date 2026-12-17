@@ -97,6 +97,8 @@ public sealed class DetailModel : PageModel
         bool useAlias,
         bool useUnmonitor,
         bool unmonitorDown,
+        bool useTrunks,
+        bool onlyTrunks,
         bool showUnmonitored,
         int range = 60,
         int? iface = null,
@@ -116,6 +118,7 @@ public sealed class DetailModel : PageModel
         current.ExcludeAdminDown = useAdmin ? policy.ExcludeAdminDown : null;
         current.RequireAlias = useAlias ? policy.RequireAlias : null;
         current.UnmonitorDown = useUnmonitor ? unmonitorDown : null;
+        current.OnlyTrunksAndPortChannels = useTrunks ? onlyTrunks : null;
         var preview = new Device { Location = device.Location };
         PolicyStore.WriteDevice(preview, current);
         var catalog = await PolicyStore.LoadAsync(_db);

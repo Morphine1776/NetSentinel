@@ -88,6 +88,7 @@ public sealed class WalkService
             IfExcludeAdminDown = written.ExcludeAdminDown,
             IfRequireAlias = written.RequireAlias,
             UnmonitorDown = written.UnmonitorDown,
+            OnlyTrunksAndPortChannels = written.OnlyTrunksAndPortChannels,
             AlertOnHaChange = written.AlertOnHaChange,
             AlertOnReboot = written.AlertOnReboot
         };

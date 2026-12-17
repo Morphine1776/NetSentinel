@@ -237,7 +237,8 @@ public sealed class PollWorker : BackgroundService
                 }
             }
             var currentInterfaces = new List<InterfaceSnapshot>();
-            var monitorRules = effective.InterfaceRules();
+            var trunkKnown = (result.TrunkWalkSucceeded && result.TrunkByIndex.Count > 0) || states.Any(state => state.IsTrunk is not null);
+            var monitorRules = effective.InterfaceRules() with { TrunkDataAvailable = trunkKnown };
             if (result.SnmpOk)
             {
                 var plan = InterfaceWalk.Plan(
@@ -340,10 +341,20 @@ public sealed class PollWorker : BackgroundService
                         var slot = presence[reading.IfIndex];
                         state.Present = slot.Present;
                         state.AbsentPolls = slot.Misses;
+                        if (reading.IfType > 0 || !string.IsNullOrWhiteSpace(state.IfName) || !string.IsNullOrWhiteSpace(state.IfDescr))
+                        {
+                            state.IsPortChannel = TrunkPorts.IsPortChannel(reading.IfType, state.IfName, state.IfDescr);
+                        }
+
+                        if (result.TrunkWalkSucceeded && result.TrunkByIndex.Count > 0)
+                        {
+                            state.IsTrunk = result.TrunkByIndex.TryGetValue(state.IfIndex, out var trunk) && trunk;
+                        }
+
                         var name = string.IsNullOrWhiteSpace(state.IfName) ? reading.IfName : state.IfName;
                         var alias = string.IsNullOrWhiteSpace(state.IfAlias) ? reading.IfAlias : state.IfAlias;
                         var monitored = InterfaceMonitor.Evaluate(
-                            new InterfaceIdentity(name, state.IfDescr, alias, state.AdminStatus, state.OperStatus),
+                            new InterfaceIdentity(name, state.IfDescr, alias, state.AdminStatus, state.OperStatus, state.IsTrunk, state.IsPortChannel),
                             monitorRules,
                             state.MonitorOverride);
                         state.Monitored = monitored;
@@ -386,8 +397,17 @@ public sealed class PollWorker : BackgroundService
 
                         state.Present = slot.Present;
                         state.AbsentPolls = slot.Misses;
+                        if (result.TrunkWalkSucceeded && result.TrunkByIndex.Count > 0)
+                        {
+                            state.IsTrunk = result.TrunkByIndex.TryGetValue(state.IfIndex, out var missedTrunk) && missedTrunk;
+                        }
+
                         if (state.Present)
                         {
+                            state.Monitored = InterfaceMonitor.Evaluate(
+                                new InterfaceIdentity(state.IfName ?? "", state.IfDescr ?? "", state.IfAlias ?? "", state.AdminStatus, state.OperStatus, state.IsTrunk, state.IsPortChannel),
+                                monitorRules,
+                                state.MonitorOverride);
                             currentInterfaces.Add(ToSnapshot(state));
                         }
                     }
@@ -552,18 +572,7 @@ public sealed class PollWorker : BackgroundService
             {
                 if (transition.Type == AlertTransitionType.Open)
                 {
-                    db.Alerts.Add(new AlertEvent
-                    {
-                        DeviceId = device.Id,
-                        DedupKey = transition.DedupKey,
-                        Kind = transition.Kind,
-                        Severity = transition.Severity,
-                        Message = transition.Message,
-                        State = AlertState.Open,
-                        IfIndex = transition.IfIndex,
-                        RuleId = transition.RuleId,
-                        CreatedAt = now
-                    });
+                    await AlertStore.OpenAsync(db, device.Id, transition, now, cancellationToken);
                     continue;
                 }
 

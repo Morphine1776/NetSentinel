@@ -24,57 +24,70 @@
 }
 else
 {
-    <div class="table-wrap">
-        <table class="responsive">
-            <thead>
-                <tr>
-                    <th>Severity</th>
-                    <th>Alert</th>
-                    <th>Device</th>
-                    <th>State</th>
-                    <th>When</th>
-                    <th></th>
-                </tr>
-            </thead>
-            <tbody>
-            @foreach (var row in Model.Alerts)
-            {
-                var alert = row.Alert;
-                <tr>
-                    <td data-label="Severity"><span class="pill @TextFormat.Severity(alert.Severity)">@TextFormat.Severity(alert.Severity)</span></td>
-                    <td data-label="Alert">
-                        <div>@alert.Message</div>
-                        <div class="sub">@TextFormat.Kind(alert.Kind)</div>
-                    </td>
-                    <td data-label="Device">
-                        @if (alert.DeviceId is int id)
-                        {
-                            <a href="/devices/@id">@row.DeviceName</a>
-                        }
-                        else
-                        {
-                            @row.DeviceName
-                        }
-                    </td>
-                    <td data-label="State">@alert.State</td>
-                    <td data-label="When" class="mono">@TextFormat.When(alert.CreatedAt)</td>
-                    <td data-label="Actions" class="row-actions">
-                        @if (alert.State == AlertState.Open)
-                        {
-                            <form method="post" asp-page-handler="Acknowledge" asp-route-id="@alert.Id" asp-route-state="@Model.State">
-                                <button class="btn tiny" type="submit">Ack</button>
-                            </form>
-                        }
-                        @if (alert.State != AlertState.Resolved)
-                        {
-                            <form method="post" asp-page-handler="Resolve" asp-route-id="@alert.Id" asp-route-state="@Model.State">
-                                <button class="btn tiny" type="submit">Resolve</button>
-                            </form>
-                        }
-                    </td>
-                </tr>
-            }
-            </tbody>
-        </table>
-    </div>
+    <form method="post" asp-page-handler="Bulk">
+        <input type="hidden" name="state" value="@Model.State" />
+        <div class="chips">
+            <button class="btn tiny" type="submit" name="action" value="ack-selected">Acknowledge selected</button>
+            <button class="btn tiny" type="submit" name="action" value="resolve-selected">Resolve selected</button>
+            <button class="btn tiny" type="submit" name="action" value="ack-all">Acknowledge all</button>
+            <button class="btn tiny" type="submit" name="action" value="resolve-all" onclick="return confirm('Resolve every alert matching this filter? This does not send email. A condition that is still true opens the same alert again on the next poll.');">Resolve all</button>
+        </div>
+        <p class="hint">Bulk actions cover this Open or All filter and do not send email. Resolving by hand while the condition is still true opens that same alert again on the next poll.</p>
+        <div class="table-wrap">
+            <table class="responsive">
+                <thead>
+                    <tr>
+                        <th><input id="alert-all" type="checkbox" aria-label="Select all alerts" /></th>
+                        <th>Severity</th>
+                        <th>Alert</th>
+                        <th>Device</th>
+                        <th>State</th>
+                        <th>When</th>
+                        <th></th>
+                    </tr>
+                </thead>
+                <tbody>
+                @foreach (var row in Model.Alerts)
+                {
+                    var alert = row.Alert;
+                    <tr>
+                        <td data-label="Select">
+                            @if (alert.State != AlertState.Resolved)
+                            {
+                                <input class="alert-select" type="checkbox" name="selected" value="@alert.Id" aria-label="Select @alert.Message" />
+                            }
+                        </td>
+                        <td data-label="Severity"><span class="pill @TextFormat.Severity(alert.Severity)">@TextFormat.Severity(alert.Severity)</span></td>
+                        <td data-label="Alert">
+                            <div>@alert.Message</div>
+                            <div class="sub">@TextFormat.Kind(alert.Kind)</div>
+                        </td>
+                        <td data-label="Device">
+                            @if (alert.DeviceId is int id)
+                            {
+                                <a href="/devices/@id">@row.DeviceName</a>
+                            }
+                            else
+                            {
+                                @row.DeviceName
+                            }
+                        </td>
+                        <td data-label="State">@alert.State</td>
+                        <td data-label="When" class="mono">@TextFormat.When(alert.CreatedAt)</td>
+                        <td data-label="Actions" class="row-actions">
+                            @if (alert.State == AlertState.Open)
+                            {
+                                <button class="btn tiny" type="submit" formaction="?handler=Acknowledge&id=@alert.Id&state=@Model.State">Ack</button>
+                            }
+                            @if (alert.State != AlertState.Resolved)
+                            {
+                                <button class="btn tiny" type="submit" formaction="?handler=Resolve&id=@alert.Id&state=@Model.State">Resolve</button>
+                            }
+                        </td>
+                    </tr>
+                }
+                </tbody>
+            </table>
+        </div>
+    </form>
 }

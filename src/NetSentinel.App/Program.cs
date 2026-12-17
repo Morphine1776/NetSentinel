@@ -52,8 +52,11 @@ builder.Services.AddSingleton<DevicePoller>();
 builder.Services.AddSingleton<SnmpWalkClient>();
 builder.Services.AddSingleton<TrapWorker>();
 builder.Services.AddHostedService(provider => provider.GetRequiredService<TrapWorker>());
+builder.Services.AddSingleton(new DatabaseLocation(databasePath));
+builder.Services.AddSingleton<DatabaseBackupService>();
 builder.Services.AddHostedService<PollWorker>();
 builder.Services.AddHostedService<RetentionWorker>();
+builder.Services.AddHostedService<DatabaseBackupWorker>();
 builder.Services.AddScoped<DeviceAdminService>();
 builder.Services.AddScoped<RuleService>();
 builder.Services.AddScoped<EmailNotifier>();
@@ -97,6 +100,8 @@ builder.Services.AddRazorPages(options =>
 });
 
 var app = builder.Build();
+
+DatabaseStartup.Verify(databasePath);
 
 using (var scope = app.Services.CreateScope())
 {

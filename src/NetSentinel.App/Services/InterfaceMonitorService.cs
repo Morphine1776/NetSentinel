@@ -14,6 +14,7 @@ public sealed class InterfacePolicyInput
     public bool MatchAlias { get; set; } = true;
     public bool ExcludeAdminDown { get; set; }
     public bool RequireAlias { get; set; }
+    public bool OnlyTrunksAndPortChannels { get; set; }
 }
 
 public sealed class InterfaceMonitorUpdate
@@ -52,7 +53,8 @@ public sealed class InterfaceMonitorService
             MatchDescr = rules.MatchDescr,
             MatchAlias = rules.MatchAlias,
             ExcludeAdminDown = rules.ExcludeAdminDown,
-            RequireAlias = rules.RequireAlias
+            RequireAlias = rules.RequireAlias,
+            OnlyTrunksAndPortChannels = rules.OnlyTrunksAndPortChannels
         };
     }
 
@@ -68,7 +70,8 @@ public sealed class InterfaceMonitorService
             matchDescr = input.MatchDescr,
             matchAlias = input.MatchAlias,
             excludeAdminDown = input.ExcludeAdminDown,
-            requireAlias = input.RequireAlias
+            requireAlias = input.RequireAlias,
+            onlyTrunksAndPortChannels = input.OnlyTrunksAndPortChannels
         };
     }
 
@@ -197,14 +200,16 @@ public sealed class InterfaceMonitorService
 
     public static void Apply(InterfaceMonitorRules rules, IEnumerable<InterfaceState> states)
     {
-        foreach (var state in states)
+        var list = states as IList<InterfaceState> ?? states.ToList();
+        var effective = rules with { TrunkDataAvailable = TrunkPorts.InfoAvailable(list.Select(state => state.IsTrunk)) };
+        foreach (var state in list)
         {
-            state.Monitored = InterfaceMonitor.Evaluate(Identity(state), rules, state.MonitorOverride);
+            state.Monitored = InterfaceMonitor.Evaluate(Identity(state), effective, state.MonitorOverride);
         }
     }
 
     public static InterfaceIdentity Identity(InterfaceState state)
-        => new(state.IfName ?? "", state.IfDescr ?? "", state.IfAlias ?? "", state.AdminStatus, state.OperStatus);
+        => new(state.IfName ?? "", state.IfDescr ?? "", state.IfAlias ?? "", state.AdminStatus, state.OperStatus, state.IsTrunk, state.IsPortChannel);
 
     public static bool IsDown(InterfaceState state)
         => state.AdminStatus == InterfaceMonitor.AdminDown || state.OperStatus is 2 or 7;
@@ -225,7 +230,9 @@ public sealed class InterfaceMonitorService
             input.MatchDescr,
             input.MatchAlias,
             input.ExcludeAdminDown,
-            input.RequireAlias);
+            input.RequireAlias,
+            false,
+            input.OnlyTrunksAndPortChannels);
         error = InterfaceMonitor.Validate(rules);
         return error is null ? rules : null;
     }
@@ -238,6 +245,7 @@ public sealed class InterfaceMonitorService
         device.IfMatchFields = InterfaceMonitor.FormatFields(rules.MatchName, rules.MatchDescr, rules.MatchAlias);
         device.IfExcludeAdminDown = rules.ExcludeAdminDown;
         device.IfRequireAlias = rules.RequireAlias;
+        device.OnlyTrunksAndPortChannels = rules.OnlyTrunksAndPortChannels;
     }
 
     private async Task ResolveQuietAsync(int deviceId, IEnumerable<InterfaceState> states, CancellationToken cancellationToken)

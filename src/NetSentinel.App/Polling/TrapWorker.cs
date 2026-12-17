@@ -329,7 +329,7 @@ internal static class InterfaceTrapAlerts
                         $"Interface {label} on {deviceName} is down (linkDown trap).",
                         index,
                         null);
-                    db.Alerts.Add(Create(device.Id, transition, now));
+                    await AlertStore.OpenAsync(db, device.Id, transition, now, cancellationToken);
                     transitions.Add((deviceName, transition));
                     continue;
                 }
@@ -365,26 +365,13 @@ internal static class InterfaceTrapAlerts
                     $"Interface {label} on {deviceName} is up (linkUp trap).",
                     index,
                     null);
-                db.Alerts.Add(Create(device.Id, up, now));
+                await AlertStore.OpenAsync(db, device.Id, up, now, cancellationToken);
                 transitions.Add((deviceName, up));
             }
         }
 
         return transitions;
     }
-
-    private static AlertEvent Create(int deviceId, AlertTransition transition, DateTime now) => new()
-    {
-        DeviceId = deviceId,
-        DedupKey = transition.DedupKey,
-        Kind = transition.Kind,
-        Severity = transition.Severity,
-        Message = transition.Message,
-        State = AlertState.Open,
-        IfIndex = transition.IfIndex,
-        RuleId = transition.RuleId,
-        CreatedAt = now
-    };
 
     private static string InterfaceLabel(InterfaceState state)
         => InterfaceLabels.Format(state.IfName, state.IfDescr, state.IfAlias, state.IfIndex);

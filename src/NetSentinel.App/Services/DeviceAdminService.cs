@@ -237,6 +237,7 @@ public sealed class DeviceAdminService
                 IfExcludeAdminDown = written.ExcludeAdminDown,
                 IfRequireAlias = written.RequireAlias,
                 UnmonitorDown = written.UnmonitorDown,
+                OnlyTrunksAndPortChannels = written.OnlyTrunksAndPortChannels,
                 AlertOnHaChange = written.AlertOnHaChange,
                 AlertOnReboot = written.AlertOnReboot
             };

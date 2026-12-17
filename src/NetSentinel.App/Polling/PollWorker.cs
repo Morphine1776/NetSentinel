@@ -572,18 +572,7 @@ public sealed class PollWorker : BackgroundService
             {
                 if (transition.Type == AlertTransitionType.Open)
                 {
-                    db.Alerts.Add(new AlertEvent
-                    {
-                        DeviceId = device.Id,
-                        DedupKey = transition.DedupKey,
-                        Kind = transition.Kind,
-                        Severity = transition.Severity,
-                        Message = transition.Message,
-                        State = AlertState.Open,
-                        IfIndex = transition.IfIndex,
-                        RuleId = transition.RuleId,
-                        CreatedAt = now
-                    });
+                    await AlertStore.OpenAsync(db, device.Id, transition, now, cancellationToken);
                     continue;
                 }
 

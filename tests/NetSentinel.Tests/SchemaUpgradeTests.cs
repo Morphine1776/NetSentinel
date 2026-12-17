@@ -43,6 +43,10 @@ public class SchemaUpgradeTests
             Assert.Contains("MonitorOverride", interfaceColumns);
             Assert.Contains("IfAlias", interfaceColumns);
             Assert.Contains("AbsentPolls", interfaceColumns);
+            Assert.Contains("IsTrunk", interfaceColumns);
+            Assert.Contains("IsPortChannel", interfaceColumns);
+            Assert.Contains("OnlyTrunksAndPortChannels", deviceColumns);
+            Assert.Contains("OnlyTrunksAndPortChannels", await Columns(connection, "MonitorPolicies"));
             Assert.Contains("LastInterfaceError", deviceColumns);
             Assert.Contains("InterfaceWalkMisses", deviceColumns);
             Assert.Contains("ScheduledIntervalSeconds", deviceColumns);

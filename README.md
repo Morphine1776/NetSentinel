@@ -76,8 +76,11 @@ The dashboard is cookie-authenticated. Credentials live in `appsettings.json`, n
 | `Snmp:FailureThreshold` | `2` | Seed value for how many failed polls open a device-down alert. |
 | `Retention:Days` | `30` | Seed value for how long samples are kept. |
 | `Retention:CleanupIntervalMinutes` | `60` | How often the cleanup job runs. |
+| `Backup:Enabled` | `true` | Nightly `VACUUM INTO` copy under `data/backups`. Missing keys keep these defaults. |
+| `Backup:LocalTime` | `02:00` | Local time of the nightly backup. |
+| `Backup:Keep` | `7` | How many nightly copies to keep. |
 
-The settings page is the place to change retention, the failure threshold, the trap port, and SMTP after the first run. SNMP communities and v3 passwords are stored in the SQLite file. Protect that file.
+The settings page is the place to change retention, the failure threshold, the trap port, and SMTP after the first run. It also shows the last database backup and can write one immediately. On startup the service runs `PRAGMA quick_check`. A corrupt or read-only database is written to the Windows Application event log as source `NetSentinel` and the process stops. Restore by stopping the service, copying the newest file from `data/backups` over `netsentinel.db`, deleting the `-wal` and `-shm` files, and starting the service. Only monitor trunks and port-channels is an inheritable interface rule. It skips access ports when the device has Cisco trunk data, and leaves firewalls that report none on the other rules. A manual port checkbox still wins. SNMP communities and v3 passwords are stored in the SQLite file. Protect that file.
 
 HA poll lines are written at Debug. To see them, set `"NetSentinel.Snmp.DevicePoller": "Debug"` under `Logging:LogLevel` in `appsettings.json`.
 

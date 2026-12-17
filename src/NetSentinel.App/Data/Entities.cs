@@ -51,6 +51,7 @@ public sealed class Device
     public bool? IfExcludeAdminDown { get; set; }
     public bool? IfRequireAlias { get; set; }
     public bool? UnmonitorDown { get; set; }
+    public bool? OnlyTrunksAndPortChannels { get; set; }
     public bool? AlertOnHaChange { get; set; }
     public bool? AlertOnReboot { get; set; }
     public bool UptimeDipCorroborated { get; set; }
@@ -122,6 +123,8 @@ public sealed class InterfaceState
     public double? OutUtil { get; set; }
     public bool Present { get; set; } = true;
     public int AbsentPolls { get; set; }
+    public bool? IsTrunk { get; set; }
+    public bool IsPortChannel { get; set; }
     public bool Monitored { get; set; } = true;
     public bool? MonitorOverride { get; set; }
     public DateTime UpdatedAt { get; set; }
@@ -225,6 +228,7 @@ public sealed class MonitorPolicy
     public bool? IfExcludeAdminDown { get; set; }
     public bool? IfRequireAlias { get; set; }
     public bool? UnmonitorDown { get; set; }
+    public bool? OnlyTrunksAndPortChannels { get; set; }
     public bool? AlertOnHaChange { get; set; }
     public bool? AlertOnReboot { get; set; }
 }

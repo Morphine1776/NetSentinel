@@ -14,13 +14,15 @@ public sealed class SettingsModel : PageModel
     private readonly RuleService _rules;
     private readonly EmailNotifier _email;
     private readonly TrapWorker _traps;
+    private readonly DatabaseBackupService _backups;
 
-    public SettingsModel(AppDbContext db, RuleService rules, EmailNotifier email, TrapWorker traps)
+    public SettingsModel(AppDbContext db, RuleService rules, EmailNotifier email, TrapWorker traps, DatabaseBackupService backups)
     {
         _db = db;
         _rules = rules;
         _email = email;
         _traps = traps;
+        _backups = backups;
     }
 
     [BindProperty]
@@ -46,6 +48,17 @@ public sealed class SettingsModel : PageModel
 
     [TempData]
     public string? Notice { get; set; }
+
+    public string BackupLine { get; private set; } = "No database backup yet.";
+
+    public async Task<IActionResult> OnPostBackupAsync()
+    {
+        var result = await _backups.BackupNowAsync(HttpContext.RequestAborted);
+        Notice = result.Ok
+            ? "Backup written."
+            : "Backup failed. " + result.Error;
+        return RedirectToPage();
+    }
 
     public async Task OnGetAsync(int? edit)
     {
@@ -140,6 +153,12 @@ public sealed class SettingsModel : PageModel
 
     private async Task LoadAsync()
     {
+        var backup = _backups.LastStatus();
+        BackupLine = backup is null
+            ? "No database backup yet. Nightly backup defaults to 02:00 local and keeps 7 copies."
+            : backup.Ok
+                ? "Last backup " + backup.AtUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm") + " ok."
+                : "Last backup failed " + backup.AtUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm") + ". " + backup.Error;
         Settings = await _db.Settings.AsNoTracking().OrderBy(item => item.Id).FirstAsync();
         Rules = await _db.Rules.AsNoTracking().OrderBy(rule => rule.Name).ToListAsync();
         Devices = await _db.Devices.AsNoTracking().OrderBy(device => device.Name).ToListAsync();

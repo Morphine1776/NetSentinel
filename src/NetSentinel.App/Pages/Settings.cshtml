@@ -37,6 +37,10 @@
             <input asp-for="Form.FailureThreshold" type="number" min="1" max="20" />
         </label>
         <p class="hint span-2">Cleanup runs about once an hour. Open alerts are kept. On Windows, the install script can move the trap port to 162; binding that port needs an elevated service account.</p>
+        <p class="hint span-2">@Model.BackupLine</p>
+        <div class="span-2">
+            <button class="btn" type="submit" formaction="?handler=Backup" formmethod="post">Back up now</button>
+        </div>
     </section>
 
     <section class="panel form-grid">

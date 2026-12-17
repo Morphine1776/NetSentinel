@@ -23,7 +23,7 @@ public sealed class DevicePoller
     public const string IfXEntry = "1.3.6.1.2.1.31.1.1.1";
     public const int InterfaceBulkRepetitions = 25;
 
-    private static readonly int[] InterfaceColumns = { 2, 5, 7, 8, 10, 16 };
+    private static readonly int[] InterfaceColumns = { 2, 3, 5, 7, 8, 10, 16 };
     private static readonly int[] InterfaceExtensionColumns = { 1, 6, 10, 15, 18 };
     public const string LldpRemTable = "1.0.8802.1.1.2.1.4.1";
     public const string LldpLocPortTable = "1.0.8802.1.1.2.1.3.7";
@@ -460,6 +460,68 @@ public sealed class DevicePoller
             result.Interfaces = new List<InterfaceReading>();
             _logger.LogDebug(ex, "Interface table walk failed for {Host}", target.Host);
         }
+
+        ReadTrunks(target, endpoint, timeout, result, ref report, privacy);
+    }
+
+    private void ReadTrunks(
+        DevicePollTarget target,
+        IPEndPoint endpoint,
+        int timeout,
+        PollResult result,
+        ref ISnmpMessage? report,
+        IPrivacyProvider? privacy)
+    {
+        try
+        {
+            Dictionary<int, bool> trunks;
+            try
+            {
+                trunks = TrunkPorts.FromStatus(IndexValues(WalkColumn(target, endpoint, timeout, TrunkPorts.DynamicStatus, ref report, privacy)));
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                _logger.LogDebug(ex, "Trunk status walk failed for {Host}", target.Host);
+                trunks = new Dictionary<int, bool>();
+            }
+
+            if (trunks.Count == 0)
+            {
+                trunks = TrunkPorts.FromState(IndexValues(WalkColumn(target, endpoint, timeout, TrunkPorts.DynamicState, ref report, privacy)));
+            }
+
+            result.TrunkByIndex = trunks;
+            result.TrunkWalkSucceeded = true;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            result.TrunkWalkSucceeded = false;
+            result.TrunkByIndex = new Dictionary<int, bool>();
+            _logger.LogDebug(ex, "Trunk walk failed for {Host}", target.Host);
+        }
+    }
+
+    private static Dictionary<int, int> IndexValues(IEnumerable<Variable> rows)
+    {
+        var values = new Dictionary<int, int>();
+        foreach (var variable in rows)
+        {
+            var id = variable.Id.ToString();
+            var dot = id.LastIndexOf('.');
+            if (dot < 0 || dot == id.Length - 1 || !int.TryParse(id[(dot + 1)..], out var index))
+            {
+                continue;
+            }
+
+            if (SnmpValues.IsException(variable.Data))
+            {
+                continue;
+            }
+
+            values[index] = (int)(SnmpValues.AsUnsigned(variable.Data) ?? 0);
+        }
+
+        return values;
     }
 
     private List<Variable> WalkColumns(
@@ -684,6 +746,9 @@ public sealed class DevicePoller
             {
                 case 2:
                     row.Descr = SnmpValues.Format(variable.Data);
+                    break;
+                case 3:
+                    row.IfType = (int)(SnmpValues.AsUnsigned(variable.Data) ?? 0);
                     break;
                 case 5:
                     row.Speed = SnmpValues.AsUnsigned(variable.Data) ?? 0;
@@ -1055,6 +1120,7 @@ public sealed class DevicePoller
         public string Alias { get; set; } = "";
         public int Admin { get; set; }
         public int Oper { get; set; }
+        public int IfType { get; set; }
         public ulong Speed { get; set; }
         public ulong? In32 { get; set; }
         public ulong? Out32 { get; set; }
@@ -1083,6 +1149,7 @@ public sealed class DevicePoller
                 IfAlias = Alias,
                 AdminStatus = Admin,
                 OperStatus = Oper,
+                IfType = IfType,
                 SpeedBps = speed,
                 InOctets = use64 ? HcIn!.Value : In32 ?? 0,
                 OutOctets = use64 ? HcOut!.Value : Out32 ?? 0,

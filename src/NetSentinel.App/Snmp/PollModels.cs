@@ -27,6 +27,7 @@ public sealed class InterfaceReading
     public string IfAlias { get; set; } = "";
     public int AdminStatus { get; set; }
     public int OperStatus { get; set; }
+    public int IfType { get; set; }
     public ulong SpeedBps { get; set; }
     public ulong InOctets { get; set; }
     public ulong OutOctets { get; set; }
@@ -60,6 +61,8 @@ public sealed class PollResult
     public bool InterfaceWalkFailed { get; set; }
     public string? InterfaceWalkError { get; set; }
     public bool InterfaceExtensionsWalked { get; set; }
+    public bool TrunkWalkSucceeded { get; set; }
+    public Dictionary<int, bool> TrunkByIndex { get; set; } = new();
     public List<CustomOidReading> CustomOids { get; set; } = new();
     public List<NeighborObservation> Neighbors { get; set; } = new();
     public string? HaState { get; set; }

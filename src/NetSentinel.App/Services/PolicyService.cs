@@ -45,6 +45,8 @@ public sealed class PolicyForm
     public bool RequireAlias { get; set; }
     public bool UseUnmonitorDown { get; set; }
     public bool UnmonitorDown { get; set; }
+    public bool UseOnlyTrunksAndPortChannels { get; set; }
+    public bool OnlyTrunksAndPortChannels { get; set; }
     public bool UseAlertOnHaChange { get; set; }
     public bool AlertOnHaChange { get; set; } = true;
     public bool UseAlertOnReboot { get; set; }
@@ -205,6 +207,7 @@ public static class PolicyStore
         ExcludeAdminDown = device.IfExcludeAdminDown,
         RequireAlias = device.IfRequireAlias,
         UnmonitorDown = device.UnmonitorDown,
+        OnlyTrunksAndPortChannels = device.OnlyTrunksAndPortChannels,
         AlertOnHaChange = device.AlertOnHaChange,
         AlertOnReboot = device.AlertOnReboot
     };
@@ -229,6 +232,7 @@ public static class PolicyStore
         ExcludeAdminDown = policy.IfExcludeAdminDown,
         RequireAlias = policy.IfRequireAlias,
         UnmonitorDown = policy.UnmonitorDown,
+        OnlyTrunksAndPortChannels = policy.OnlyTrunksAndPortChannels,
         AlertOnHaChange = policy.AlertOnHaChange,
         AlertOnReboot = policy.AlertOnReboot
     };
@@ -253,6 +257,7 @@ public static class PolicyStore
         device.IfExcludeAdminDown = values.ExcludeAdminDown;
         device.IfRequireAlias = values.RequireAlias;
         device.UnmonitorDown = values.UnmonitorDown;
+        device.OnlyTrunksAndPortChannels = values.OnlyTrunksAndPortChannels;
         device.AlertOnHaChange = values.AlertOnHaChange;
         device.AlertOnReboot = values.AlertOnReboot;
     }
@@ -277,6 +282,7 @@ public static class PolicyStore
         policy.IfExcludeAdminDown = values.ExcludeAdminDown;
         policy.IfRequireAlias = values.RequireAlias;
         policy.UnmonitorDown = values.UnmonitorDown;
+        policy.OnlyTrunksAndPortChannels = values.OnlyTrunksAndPortChannels;
         policy.AlertOnHaChange = values.AlertOnHaChange;
         policy.AlertOnReboot = values.AlertOnReboot;
     }
@@ -321,6 +327,8 @@ public static class PolicyStore
             RequireAlias = values.RequireAlias ?? effective.RequireAlias.Value,
             UseUnmonitorDown = values.UnmonitorDown is not null,
             UnmonitorDown = values.UnmonitorDown ?? effective.UnmonitorDown.Value,
+            UseOnlyTrunksAndPortChannels = values.OnlyTrunksAndPortChannels is not null,
+            OnlyTrunksAndPortChannels = values.OnlyTrunksAndPortChannels ?? effective.OnlyTrunksAndPortChannels.Value,
             UseAlertOnHaChange = values.AlertOnHaChange is not null,
             AlertOnHaChange = values.AlertOnHaChange ?? effective.AlertOnHaChange.Value,
             UseAlertOnReboot = values.AlertOnReboot is not null,
@@ -336,7 +344,7 @@ public static class PolicyStore
             form.UseVersion = form.UseCommunity = form.UseV3User = form.UseV3AuthProtocol = form.UseV3PrivProtocol = true;
             form.UsePort = form.UsePollInterval = form.UseTimeout = form.UseRetries = true;
             form.UseIfInclude = form.UseIfExclude = form.UseIfSyntax = form.UseIfMatch = true;
-            form.UseExcludeAdminDown = form.UseRequireAlias = form.UseUnmonitorDown = form.UseAlertOnHaChange = form.UseAlertOnReboot = true;
+            form.UseExcludeAdminDown = form.UseRequireAlias = form.UseUnmonitorDown = form.UseOnlyTrunksAndPortChannels = form.UseAlertOnHaChange = form.UseAlertOnReboot = true;
             form.UseV3AuthSecret = true;
             form.UseV3PrivSecret = true;
         }
@@ -359,6 +367,7 @@ public static class PolicyStore
         next.ExcludeAdminDown = form.UseExcludeAdminDown ? form.ExcludeAdminDown : null;
         next.RequireAlias = form.UseRequireAlias ? form.RequireAlias : null;
         next.UnmonitorDown = form.UseUnmonitorDown ? form.UnmonitorDown : null;
+        next.OnlyTrunksAndPortChannels = form.UseOnlyTrunksAndPortChannels ? form.OnlyTrunksAndPortChannels : null;
         next.AlertOnHaChange = form.UseAlertOnHaChange ? form.AlertOnHaChange : null;
         next.AlertOnReboot = form.UseAlertOnReboot ? form.AlertOnReboot : null;
         return next;
@@ -390,6 +399,7 @@ public static class PolicyStore
         if (written.ExcludeAdminDown is bool admin && admin == inherited.ExcludeAdminDown.Value) written.ExcludeAdminDown = null;
         if (written.RequireAlias is bool alias && alias == inherited.RequireAlias.Value) written.RequireAlias = null;
         if (written.UnmonitorDown is bool down && down == inherited.UnmonitorDown.Value) written.UnmonitorDown = null;
+        if (written.OnlyTrunksAndPortChannels is bool trunks && trunks == inherited.OnlyTrunksAndPortChannels.Value) written.OnlyTrunksAndPortChannels = null;
         if (written.AlertOnHaChange is bool alert && alert == inherited.AlertOnHaChange.Value) written.AlertOnHaChange = null;
         if (written.AlertOnReboot is bool reboot && reboot == inherited.AlertOnReboot.Value) written.AlertOnReboot = null;
         return written;
@@ -504,6 +514,7 @@ public static class PolicyStore
             excludeAdminDown = Field(stored.ExcludeAdminDown is null, effective.ExcludeAdminDown, effective.ExcludeAdminDown.Value),
             requireAlias = Field(stored.RequireAlias is null, effective.RequireAlias, effective.RequireAlias.Value),
             unmonitorDown = Field(stored.UnmonitorDown is null, effective.UnmonitorDown, effective.UnmonitorDown.Value),
+            onlyTrunksAndPortChannels = Field(stored.OnlyTrunksAndPortChannels is null, effective.OnlyTrunksAndPortChannels, effective.OnlyTrunksAndPortChannels.Value),
             alertOnHaChange = Field(stored.AlertOnHaChange is null, effective.AlertOnHaChange, effective.AlertOnHaChange.Value),
             alertOnReboot = Field(stored.AlertOnReboot is null, effective.AlertOnReboot, effective.AlertOnReboot.Value)
         };
